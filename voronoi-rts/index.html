@@ -881,21 +881,30 @@ function diffIntersectionPolygonsGeneralized(polygons, polygons2,x,y,diff,merge)
 
     var xpoints = []
     
+    var reallyIntersects = false
+    
     var allintersected = []
     for(var i in polygons){
         var polygon1 = polygons[i]
         var intersected1 = polygon1
         for(var j in polygons2){
-            intersected1 = addIntersectionToPolygons(intersected1,polygons2[j])
+            var intersected1data = addIntersectionToPolygons(intersected1,polygons2[j])
+            
+            intersected1 = intersected1data.shape
+            reallyIntersects = reallyIntersects || intersected1data.intersects
         }
         allintersected.push(intersected1)
     }
+    if(!reallyIntersects)
+        return polygons
+        
     var allintersected2 = []
     for(var i in polygons2){
         var polygon2 = polygons2[i]
         var intersected2 = polygon2
         for(var j in polygons){
-            intersected2 = addIntersectionToPolygons(intersected2,polygons[j])
+            var intersected2data = addIntersectionToPolygons(intersected2,polygons[j])
+            intersected2 = intersected2data.shape
         }
         allintersected2.push(intersected2)
     }
@@ -2243,6 +2252,7 @@ function addIntersectionToPolygons(polygon1,polygon2){
     
     var six = 0
     
+    var reallyIntersects = false
     for(var i = 0;i<polygon1segments.length;i++){
         var segment1 = polygon1segments[i]
         
@@ -2250,15 +2260,20 @@ function addIntersectionToPolygons(polygon1,polygon2){
             var segment2 = polygon2segments[j]
             
                 
-            segment1.crossings = segment1.crossings.concat(segmentsIntersectionsWithSegment(segment1.segment[0],segment1.segment[1],segment2.segment[0],segment2.segment[1]))
+            var intersections = segmentsIntersectionsWithSegment(segment1.segment[0],segment1.segment[1],segment2.segment[0],segment2.segment[1])
+            if(intersections.length > 0)
+                reallyIntersects = true
+            segment1.crossings = segment1.crossings.concat(intersections)
         }
         while(six < polygon2segments.length && polygon2segments[six].endX < segment1.startX){
             six++
             continue
         }
     }
+    if(!reallyIntersects)
+        return {shape:polygon1,intersects:false}
     
-    const precision = 2**30
+    const precision = 4//2**30
     var newPolygon = []
     while(polygon1segments.length > 0){
         var firstSegment = polygon1segments[0]
@@ -2278,8 +2293,8 @@ function addIntersectionToPolygons(polygon1,polygon2){
                 
                 intersection = [Math.round(intersection[0]*precision)/precision,Math.round(intersection[1]*precision)/precision]
 
-//                if(pointWithinSegmentBounds(segment.segment,intersection[0],intersection[1]))
-                newBand.push(intersection)
+                if(pointWithinSegmentBounds(segment.segment,intersection[0],intersection[1],1))
+                    newBand.push(intersection)
             }
             
             segment.used = true
@@ -2310,7 +2325,7 @@ function addIntersectionToPolygons(polygon1,polygon2){
         
         polygon1segments = polygon1segments.filter(a=>!a.used)
     }
-    return newPolygon
+    return {shape:newPolygon,intersects:true}
 }
 function segmentsObjectIntersections(segmentObject){
     var a = segmentObject.segment[0]
@@ -2505,10 +2520,12 @@ function makeSegmentTree(segments){
 function boundIntersectionWithSegment(segment,bounds){
     return boundIntersectionWithSegmentPoints(segment[0],segment[1],bounds)
 }
-function pointWithinSegmentBounds(segment,x,y){
-    return Math.min(segment[0][0], segment[1][0]) >= x && Math.max(segment[0][0], segment[1][0]) <= x 
+function pointWithinSegmentBounds(segment,x,y,diff){
+    if(diff == undefined)
+        diff = 0
+    return Math.min(segment[0][0], segment[1][0])-diff <= x && Math.max(segment[0][0], segment[1][0]) >= x-diff
         &&
-           Math.min(segment[0][1], segment[1][1]) >= y && Math.max(segment[0][1], segment[1][1]) <= y
+           Math.min(segment[0][1], segment[1][1])-diff <= y && Math.max(segment[0][1], segment[1][1]) >= y-diff
 }
 function boundIntersectionWithSegmentPoints(segment_0,segment_1,bounds){
     var segmentLeft = Math.min(segment_0[0],segment_1[0])
@@ -2580,6 +2597,12 @@ function segmentsIntersectionsWithPolygon(a,b,polygon){
 function segmentsIntersectionsWithSegment(a,b,p1,p2){
     var diff = 2**30
     
+    
+    var a = [Math.round(a[0]*(diff))/(diff),Math.round(a[1]*(diff))/(diff)]
+    var b = [Math.round(b[0]*(diff))/(diff),Math.round(b[1]*(diff))/(diff)]
+    
+    var p1 = [Math.round(p1[0]*(diff))/(diff),Math.round(p1[1]*(diff))/(diff)]
+    var p2 = [Math.round(p2[0]*(diff))/(diff),Math.round(p2[1]*(diff))/(diff)]
     var intersections = []
     var pointsOnTheSameLine = []
     if(false && (pointsOnTheSameLine = segmentsOnTheSameLine(a,b,p1,p2))){
@@ -2865,7 +2888,7 @@ function triacontadigonalLimit(x,y,polygons,limit){
     }
     
     if(!thereIsSense)
-        return this.polygonHittingPoints(polygons/*.map(a=>a.map(band => band.map(b=>b.slice())))*/,x,y)
+        return this.polygonHittingPoints(polygons,x,y)
     
     
     var SIDES = 32
@@ -2912,9 +2935,11 @@ function triacontadigonalLimit(x,y,polygons,limit){
     return polygonHittingPoints(polygons,x,y)
 }
 function polygonHittingPoints(polygons,x,y){
+    if(polygons.length > 0)
+        polygons.sort((a,b) => b[0].length - a[0].length)
     for(var k in polygons){
         var polygon = polygons[k]
-        if(almostHitTest(polygon,x,y,39)){
+        if(almostHitTest(polygon,x,y,30)){
             return {right:polygon,others:polygons.filter(a=>a != polygon)}
         }
     }
@@ -3205,6 +3230,7 @@ const vectorLetters = {
         ],
     '[':[[1.0,0.0],[0.0,0.0],[0.0,1.0],[1.0,1.0],],
     ']':[[0.0,0.0],[1.0,0.0],[1.0,1.0],[0.0,1.0],],
+    '-':[[0.0,0.5],[1.0,0.5],],
     0:[[0.0,0.0],[0.0,1.0],[1.0,1.0],[1.0,0.0],[0.0,0.0],],
     1:[[0.0,0.0],[0.5,0.0],[0.5,1.0],[0.0,1.0],[1.0,1.0],],
     2:[[0.0,0.0],[1.0,0.0],[1.0,0.5],[0.0,0.5],[0.0,1.0],[1.0,1.0],],
@@ -5102,8 +5128,8 @@ class Model {
                             this.mergedVoronois[key1].units = this.mergedVoronois[key1].units.concat(this.mergedVoronois[key2].units.slice())
                             this.mergedVoronois[key1].towns = this.mergedVoronois[key1].towns.concat(this.mergedVoronois[key2].towns.slice())
                         } else {
-                            console.log(this.tick/10)
-                            console.log(this.mergedVoronois[key1].team.color)
+//                            console.log(this.tick/10)
+//                            console.log(this.mergedVoronois[key1].team.color)
 //                            console.log(JSON.stringify([this.mergedVoronois[key1].voronoi[0],this.mergedVoronois[key2].voronoi[0]]))
                             console.log('111')
                         }
@@ -7060,20 +7086,55 @@ class View {
                                     //    graph[i][j] = true
                                     //    graph[j][i] = true
                                     //}
-                                    var looseRules = true
-                                    var distLimit = looseRules != undefined || true ? 1 : 0.0001
+                                    var looseRules = false
+                                    var distLimit = looseRules != undefined ? 5 : 0.0001
                                     
 //                                    if(dist(s1[0][0],s1[0][1],s2[1][0],s2[1][1]) < distLimit && dist(s1[1][0],s1[1][1],s2[0][0],s2[0][1]) < distLimit){
                     if(
                         (!pointsEqual(s2[0],s2[1]) && distanceFromLine(s1[0][0],s1[0][1],s2[0],s2[1]) < distLimit)
                             && 
-                        (!pointsEqual(s2[0],s2[1]) && distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]) < distLimit)){
+                        (!pointsEqual(s2[0],s2[1]) && distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]) < distLimit)
+                            &&
+                        pointWithinSegmentBounds(s1,s2[0][0],s2[0][1],distLimit)
+                            &&
+                        pointWithinSegmentBounds(s1,s2[1][0],s2[1][1],distLimit)
+                            &&
+                        pointWithinSegmentBounds(s2,s1[0][0],s1[0][1],distLimit)
+                            &&
+                        pointWithinSegmentBounds(s2,s1[1][0],s1[1][1],distLimit)
+                        ){
 
+                                    var point1,point2
+                                    
+                                    if(s1[0][0] == s1[1][0]){
+                                        continue
+                                    } else if(s1[0][0] < s1[1][0]) {
+                                        if(s1[0][0] < s2[1][0])
+                                            point1 = s2[1]
+                                        else
+                                            point1 = s1[0]
+                                            
+                                        if(s1[1][0] < s2[0][0])
+                                            point2 = s1[1]
+                                        else
+                                            point2 = s2[0]
+                                    } else {
+                                        if(s1[1][0] < s2[0][0])
+                                            point1 = s2[0]
+                                        else
+                                            point1 = s1[1]
+                                            
+                                        if(s1[0][0] < s2[1][0])
+                                            point2 = s1[0]
+                                        else
+                                            point2 = s2[1]
+                                        
+                                    }
                                         this.ctx.lineWidth = 1.8
                                         this.ctx.strokeStyle = '#000'
                                         this.ctx.beginPath()
-                                        this.ctx.moveTo(s1[0][0],s1[0][1])
-                                        this.ctx.lineTo(s1[1][0],s1[1][1])
+                                        this.ctx.moveTo(point1[0],point1[1])
+                                        this.ctx.lineTo(point2[0],point2[1])
                                         this.ctx.closePath()
                                         this.ctx.stroke()
                                         this.ctx.lineWidth = 1
@@ -7608,7 +7669,7 @@ class GamePrepareState extends State {
             new TextControl(80,355,100,13,'MAP SIZE',this.borderColor()),
             this.screenResolutionControl = new OptionControl(40,375,200,18,this.backgroundColor,this.borderColor(),['MEDIUM','LARGE','SMALL'],'screenResolutionControl'),
             
-//            new TextControl(80+30,400,100-60,13,'-',this.borderColor()),
+            new TextControl(80-20,400,100+60,13,'-',this.borderColor()),
 
             new TextControl(80+30,420,100-60,13,'AI',this.borderColor()),
             this.aiOptionControl = new OptionControl(40,440,200,18,this.backgroundColor,this.borderColor(),['MEDIUM','HARD','EASY'],'aiOptionControl'),
