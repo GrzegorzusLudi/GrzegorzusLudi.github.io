@@ -37,10 +37,10 @@ function unitData(){
 }
     
 function pointInsideVerticalLinearLimit(x,x0,left){
-    return (x < x0-0.00000001) && left || (x > x0+0.00000001) && !left
+    return (x < x0) && left || (x > x0) && !left
 }
 function pointInsideNonVerticalLinearLimit(x,y,a,b,bottom){
-    return (a*x + b < y-0.00000001) && bottom || (a*x + b > y+0.00000001) && !bottom
+    return (a*x + b < y) && bottom || (a*x + b > y) && !bottom
 }
 function lineFromTwoPoints(x1,y1,x2,y2){
     if(x1 == x2){
@@ -66,7 +66,7 @@ function distanceFromLine(px,py,l1,l2){
             throw new Error('Two points are in the same places: '+x1+', '+y1)
         return Math.abs(x1-px)
     }
-    
+    return Math.abs((y2-y1)*px-(x2-x1)*py+x2*y1-y2*x1)/Math.sqrt((y2-y1)**2+(x2-x1)**2)
     var a = (y1-y2) / (x1-x2)
     var b = y1 - x1 * a
     
@@ -94,7 +94,7 @@ function polygonBordersBandOld(poly,band){
                         )
                             return true*/
                     
-                    if(segmentsInVoronoisCanBeMerged([segment1_0,segment1_1],[segment2_0,segment2_1])){
+                    if(segmentsInVoronoisCanBeMerged([segment1_0,segment1_1],[segment2_0,segment2_1],distLimit)){
                         return true
                     }
                     continue
@@ -149,6 +149,22 @@ function getBoundsFromSegments(segments){
         bottom:bottom,
     }
 }
+function boundsIntersectingSegment(bounds,segment){
+    var left = Math.max(bounds.left,Math.min(segment[0][0],segment[1][0]))
+    var right = Math.min(bounds.right,Math.max(segment[0][0],segment[1][0]))
+    var top = Math.max(bounds.top,Math.min(segment[0][1],segment[1][0]))
+    var bottom = Math.min(bounds.bottom,Math.max(segment[0][1],segment[1][1]))
+    
+    return left <= right && top <= bottom
+}
+function boundsIntersecting(bounds1,bounds2){
+    var left = Math.max(bounds1.left,bounds2.left)
+    var right = Math.min(bounds1.right,bounds2.right)
+    var top = Math.max(bounds1.top,bounds2.top)
+    var bottom = Math.min(bounds1.bottom,bounds2.bottom)
+    
+    return left <= right && top <= bottom
+}
 function boundIntersection(bounds1,bounds2){
     var left = Math.max(bounds1.left,bounds2.left)
     var right = Math.min(bounds1.right,bounds2.right)
@@ -190,13 +206,61 @@ function polygonBordersBand(poly,band){
     var filteredBandSegments = filterSegmentsByBounds(bandSegments,intersectedBounds)
     return polygonBordersBandRecursive(filteredSegments,filteredBandSegments,intersectedBounds,12)
 }
-function polygonBounds(polygon){
-    var allSegments = getPolygonSegments(polygon)
-    return getBoundsFromSegments(allSegments)
+function polygonBounds(poly){
+    //var allSegments = getPolygonSegments(polygon)
+
+    var left = Infinity
+    var right = -Infinity
+    var top = Infinity
+    var bottom = -Infinity
+    
+    for(var i in poly){
+        var band = poly[i]
+        for(var j in band){
+            var point = band[j]
+            
+            if(point[0] < left)
+                left = point[0]
+            if(point[0] > right)
+                right = point[0]
+            if(point[1] < top)
+                top = point[1]
+            if(point[1] > bottom)
+                bottom = point[1]
+        }
+    }
+    return {left:left,right:right,top:top,bottom:bottom}
+    //getBoundsFromSegments(allSegments)
 }
 function multiPolygonBounds(polygons){
-    var allSegments = polygons.map(poly => getPolygonSegments(poly)).flat()
-    return getBoundsFromSegments(allSegments)
+    //var allSegments = polygons.map(poly => getPolygonSegments(poly)).flat()
+    
+    var left = Infinity
+    var right = -Infinity
+    var top = Infinity
+    var bottom = -Infinity
+    
+    for(var k in polygons){
+        var poly = polygons[k]
+        for(var i in poly){
+            var band = poly[i]
+            for(var j in band){
+                var point = band[j]
+                
+                if(point[0] < left)
+                    left = point[0]
+                if(point[0] > right)
+                    right = point[0]
+                if(point[1] < top)
+                    top = point[1]
+                if(point[1] > bottom)
+                    bottom = point[1]
+            }
+        }
+    }
+    return {left:left,right:right,top:top,bottom:bottom}
+
+    //return getBoundsFromSegments(allSegments)
 }
 function polygonBordersBandRecursive(segments,bandSegments,bounds,steps){
     if(segments.length == 0 || bandSegments.length == 0){
@@ -317,7 +381,14 @@ function pointsEqual(p1,p2,precision){
     return Math.abs(p1[0]-p2[0]) <= diff && Math.abs(p1[1]-p2[1]) <= diff
 //    return Math.abs(p1[0]-p2[0]) < 0.00000001 && Math.abs(p1[1]-p2[1]) < 0.00000001
 }
+function pointsReallyEqual(p1,p2){
+    return p1[0] == p2[0] && p1[1] == p2[1]
+//    return Math.abs(p1[0]-p2[0]) < 0.00000001 && Math.abs(p1[1]-p2[1]) < 0.00000001
+}
 
+function getMultiPolygonSegments(poly){
+    return poly.map(a => getPolygonSegments(a)).flat()
+}
 function getPolygonSegments(poly){
     var segments = []
     for(var i in poly){
@@ -352,7 +423,7 @@ function repairPolygon(poly){
             var point = band[(Number(j)+1) % band.length]
             var nextPoint = band[(Number(j)+2) % band.length]
             
-            if(!pointsEqual(prevPoint, point) && !pointOnLine(prevPoint[0],prevPoint[1],point,nextPoint) && !pointOnLine(nextPoint[0],nextPoint[1],point,prevPoint) && !pointOnLine(point[0],point[1],prevPoint,nextPoint)){
+            if(!pointsEqual(prevPoint, point)/* && !pointOnLine(prevPoint[0],prevPoint[1],point,nextPoint) && !pointOnLine(nextPoint[0],nextPoint[1],point,prevPoint) && !pointOnLine(point[0],point[1],prevPoint,nextPoint)*/){
                 newBand.push(point)
             }
         }
@@ -360,6 +431,192 @@ function repairPolygon(poly){
             newPoly.push(newBand)
     }
     return newPoly
+}
+function mergeMultiPolygonsOnSides(multipoly1,multipoly2,looseRules){
+    var pointFound1
+    var pointFound2
+    
+    var graph = {}
+    for(var h in multipoly1){
+        var poly1 = multipoly1[h]
+        for(var i in poly1){
+            var band = poly1[i]
+            for(var j in band){
+                graph['a'+h+'#'+i+'#'+j] = 'a'+h+'#'+i+'#'+((j-(-1))%band.length)
+            }
+        }
+    }
+    for(var h in multipoly2){
+        var poly2 = multipoly2[h]
+        for(var i in poly2){
+            var band = poly2[i]
+            for(var j in band){
+                graph['b'+h+'#'+i+'#'+j] = 'b'+h+'#'+i+'#'+((j-(-1))%band.length)
+            }
+        }
+    }
+    //console.log(JSON.stringify(graph))
+    //console.log(poly1,poly2)
+    var thereWasBorder = false
+    for(var hi in multipoly1){
+        for(var i in multipoly1[hi]){
+            for(var ii in multipoly1[hi][i]){
+                for(var hj in multipoly2){
+                    for(var j in multipoly2[hj]){
+                        for(var jj in multipoly2[hj][j]){
+                            var s1 = [multipoly1[hi][i][ii], multipoly1[hi][i][(ii-(-1))%multipoly1[hi][i].length]]
+                            var s2 = [multipoly2[hj][j][jj], multipoly2[hj][j][(jj-(-1))%multipoly2[hj][j].length]]
+                            
+                            //if(dist(s1[0][0],s1[0][1],s2[0][0],s2[0][1]) < 1 && dist(s1[1][0],s1[1][1],s2[1][0],s2[1][1]) < 1){
+                            //    graph[i][j] = true
+                            //    graph[j][i] = true
+                            //}
+                            var distLimit = looseRules != undefined ? 1 : 1/Math.pow(2,30)
+                            
+                            if(segmentsInVoronoisCanBeMerged(s1,s2,distLimit)
+                            
+                            /* || 
+                                !(dist(s1[0][0],s1[0][1],s2[1][0],s2[1][1]) < distLimit && dist(s1[1][0],s1[1][1],s2[0][0],s2[0][1]) < distLimit) &&
+                                distanceFromLine(s1[0][0],s1[0][1],s2[0],s2[1]) < 0.00000001 && distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]) < 0.00000001 &&
+                                dist(s1[0][0],s1[0][1],s1[1][0],s1[1][1]) > 0.00000001 && dist(s2[0][0],s2[0][1],s2[1][0],s2[1][1]) > 0.00000001*/){
+                                /*
+                                graph['a'+i+'#'+ii] = graph['b'+j+'#'+((jj-(-1))%poly2[j].length)]
+                                graph['b'+j+'#'+jj] = graph['a'+i+'#'+((ii-(-1))%poly1[i].length)]
+                                
+                                delete graph['b'+j+'#'+((jj-(-1))%poly2[j].length)]
+                                delete graph['a'+i+'#'+((ii-(-1))%poly1[i].length)]
+                                */
+                                if(dist(s1[0][0],s1[0][1],s2[1][0],s2[1][1]) < distLimit){
+                                    graph['a'+hi+'#'+i+'#'+ii] = graph['b'+hj+'#'+j+'#'+((jj-(-1))%multipoly2[hj][j].length)]
+                                    delete graph['b'+hj+'#'+j+'#'+((jj-(-1))%multipoly2[hj][j].length)]
+                                } else {
+                                    graph['a'+hi+'#'+i+'#'+ii] = 'b'+hj+'#'+j+'#'+((jj-(-1))%multipoly2[hj][j].length)
+                                }
+                                
+                                if(dist(s1[1][0],s1[1][1],s2[0][0],s2[0][1]) < distLimit){
+                                    graph['b'+hj+'#'+j+'#'+jj] = graph['a'+hi+'#'+i+'#'+((ii-(-1))%multipoly1[hi][i].length)]
+                                    delete graph['a'+hi+'#'+i+'#'+((ii-(-1))%multipoly1[hi][i].length)]
+                                } else {
+                                    graph['b'+hj+'#'+j+'#'+jj] = 'a'+hi+'#'+i+'#'+((ii-(-1))%multipoly1[hi][i].length)                            
+                                }
+                                thereWasBorder = true
+                            
+                            } else if(false && !pointsEqual(s1[0], s1[1])
+                                        &&
+                                        !pointsEqual(s2[0], s2[1])
+                                        &&
+                                        distanceFromLine(s1[0][0],s1[0][1],s2[0],s2[1]) < distLimit*2 && distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]) < distLimit*2
+                                        &&
+                                        distanceFromLine(s2[0][0],s2[0][1],s1[0],s1[1]) < distLimit*2 && distanceFromLine(s2[1][0],s2[1][1],s1[0],s1[1]) < distLimit*2
+                                        &&
+                                Math.max(s2[0][0],s2[1][0]) >= Math.min(s1[0][0],s1[1][0]) && Math.max(s1[0][0],s1[1][0]) >= Math.min(s2[0][0],s2[1][0])
+                                    &&
+                                Math.max(s2[0][1],s2[1][1]) >= Math.min(s1[0][1],s1[1][1]) && Math.max(s1[0][1],s1[1][1]) >= Math.min(s2[0][1],s2[1][1])
+                            ){
+                                if(dist(s1[0][0],s1[0][1],s2[1][0],s2[1][1]) < distLimit){
+                                    graph['a'+i+'#'+ii] = graph['b'+j+'#'+((jj-(-1))%multipoly2[hj][j].length)]
+                                    delete graph['b'+j+'#'+((jj-(-1))%multipoly2[hj][j].length)]
+                                } else {
+                                    graph['a'+i+'#'+ii] = 'b'+j+'#'+((jj-(-1))%multipoly2[hj][j].length)
+                                }
+                                
+                                if(dist(s1[1][0],s1[1][1],s2[0][0],s2[0][1]) < distLimit){
+                                    graph['b'+j+'#'+jj] = graph['a'+i+'#'+((ii-(-1))%multipoly1[hi][i].length)]
+                                    delete graph['a'+i+'#'+((ii-(-1))%multipoly1[hi][i].length)]
+                                } else {
+                                    graph['b'+j+'#'+jj] = 'a'+i+'#'+((ii-(-1))%multipoly1[hi][i].length)                            
+                                }
+                                
+                                thereWasBorder = true
+
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }/*
+    try {
+    if(!thereWasBorder){
+        if(poly1.length == 0)
+            return poly2
+        if(poly2.length == 0)
+            return poly1
+        if(poly1[0].length > poly2[0].length){
+            return poly1
+        } else {
+            return poly2
+        }
+    }
+    } catch(e){
+        console.log(poly1,poly2)
+    }*/
+    
+    var newPolygonBands = []
+    var k = 0
+    //console.log(Object.assign({},graph))
+    while(Object.keys(graph).length > 0 && k < 100){
+        var firstKey = Object.keys(graph)[0]
+        
+        var subcycle = [firstKey]
+        var key = graph[firstKey]
+        delete graph[firstKey]
+        
+        var l = 0
+        while(key != firstKey && key != undefined && l < 10000){
+            subcycle.push(key)
+            var oldkey = key
+            key = graph[key]
+            delete graph[oldkey]
+
+            l++
+        }
+        
+        //console.log(subcycle)
+        if(key != undefined){
+            var subpolygon = []
+            for(var j in subcycle){
+                var point
+                var pgon = subcycle[j][0]
+                
+                var indexes = subcycle[j].substring(1).split('#')
+//                var ix = Number(subcycle[j].substring(1))
+                if(pgon == 'a'){
+                    point = multipoly1[indexes[0]][indexes[1]][indexes[2]]
+                } else {
+                    point = multipoly2[indexes[0]][indexes[1]][indexes[2]]
+                }
+                
+                subpolygon.push(point)
+            }
+            newPolygonBands.push(subpolygon)
+            /*
+            var validsubpolygon = []
+            for(var j in subpolygon){
+                var pointprev = subpolygon[(Number(j)+subpolygon.length-1)%subpolygon.length]
+                var point = subpolygon[j]
+                var pointnext = subpolygon[(Number(j)+1)%subpolygon.length]
+                var angle1 = Math.atan2( point[1] - pointprev[1], point[0] - pointprev[0])
+                var angle2 = Math.atan2( point[1] - pointnext[1], point[0] - pointnext[0])
+                
+                if(Math.abs(angle1,angle2) > Math.PI / 180 / 1000){
+                    validsubpolygon.push(point)
+                }
+                
+            }
+            if(validsubpolygon.length > 2)
+                newPolygonBands.push(validsubpolygon)*/
+        }
+        
+        k++
+    }
+
+    return polygonsWithHolesFromPolygonSet(newPolygonBands.map(a=>repairPolygon([a])).filter(a => a.length > 0))
+    /*
+    if(newPolygonBands.length > 1){
+        return newPolygonBands.filter(a => polygonOrder(a) == -1).concat(newPolygonBands.filter(a => polygonOrder(a) == 1))
+    }
+    return newPolygonBands.slice()*/
 }
 function mergePolygonsOnSides(poly1,poly2,looseRules){
     var pointFound1
@@ -401,7 +658,7 @@ function mergePolygonsOnSides(poly1,poly2,looseRules){
                     //}
                     var distLimit = looseRules != undefined ? 1 : 1/Math.pow(2,30)
                     
-                    if(segmentsInVoronoisCanBeMerged(s1,s2)
+                    if(segmentsInVoronoisCanBeMerged(s1,s2,distLimit)
                     
                     /* || 
                         !(dist(s1[0][0],s1[0][1],s2[1][0],s2[1][1]) < distLimit && dist(s1[1][0],s1[1][1],s2[0][0],s2[0][1]) < distLimit) &&
@@ -547,34 +804,47 @@ function mergePolygonsOnSides(poly1,poly2,looseRules){
 function segmentsInVoronoisCanBeMerged(s1,s2,distLimit){
 
     if(distLimit == undefined)
-        distLimit = 1/Math.pow(2,1)
-    return (dist(s1[0][0],s1[0][1],s2[1][0],s2[1][1]) < distLimit && dist(s1[1][0],s1[1][1],s2[0][0],s2[0][1]) < distLimit
-                        && dist(s1[0][0],s1[0][1],s2[0][0],s2[0][1]) >= distLimit
-                        && dist(s1[1][0],s1[1][1],s2[1][0],s2[1][1]) >= distLimit)
+        distLimit = 1/Math.pow(2,30)
+    var result = (eucl_dist(s1[0][0],s1[0][1],s2[1][0],s2[1][1]) <= distLimit && eucl_dist(s1[1][0],s1[1][1],s2[0][0],s2[0][1]) <= distLimit
+//                        && eucl_dist(s1[0][0],s1[0][1],s2[0][0],s2[0][1]) >= distLimit*2
+//                        && eucl_dist(s1[1][0],s1[1][1],s2[1][0],s2[1][1]) >= distLimit*2
+                        )
                         || 
                                 (
-                                    !(s1[1][0]+distLimit < s2[0][0] || s2[1][0]+distLimit < s1[0][0] || s1[1][1]+distLimit < s2[0][1] || s2[1][1]+distLimit < s1[0][1])
+                                    
+                                      !(
+                                        Math.max(s1[0][0],s1[1][0])+distLimit < Math.min(s2[0][0],s2[1][0]) ||
+                                        Math.max(s2[0][0],s2[1][0])+distLimit < Math.min(s1[0][0],s1[1][0]) ||
+                                        Math.max(s1[0][1],s1[1][1])+distLimit < Math.min(s2[0][1],s2[1][1]) ||
+                                        Math.max(s2[0][1],s2[1][1])+distLimit < Math.min(s1[0][1],s1[1][1])
+                                        )
                                         &&
-                                      !pointsEqual(s1[0],s1[1])
+                                      !pointsReallyEqual(s1[0],s1[1])
                                         &&
-                                      !pointsEqual(s2[0],s2[1])
+                                      !pointsReallyEqual(s2[0],s2[1])
                                         &&
                                         (s1[0][0]-distLimit <= s1[1][0] && s2[0][0]+distLimit >= s2[1][0] || s1[0][0]+distLimit >= s1[1][0] && s2[0][0]-distLimit <= s2[1][0])
                                         &&
                                         (s1[0][0]+distLimit >= s1[1][0] && s2[0][0]-distLimit <= s2[1][0] || s1[0][0]-distLimit <= s1[1][0] && s2[0][0]+distLimit >= s2[1][0])
                                         &&
-                                      distanceFromLine(s1[0][0],s1[0][1],s2[0],s2[1]) < distLimit*2 && distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]) < distLimit*2
+                                      distanceFromLine(s1[0][0],s1[0][1],s2[0],s2[1]) < distLimit && distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]) < distLimit
                                         &&
-                                      distanceFromLine(s2[0][0],s2[0][1],s1[0],s1[1]) < distLimit*2 && distanceFromLine(s2[1][0],s2[1][1],s1[0],s1[1]) < distLimit*2
+                                      distanceFromLine(s2[0][0],s2[0][1],s1[0],s1[1]) < distLimit && distanceFromLine(s2[1][0],s2[1][1],s1[0],s1[1]) < distLimit
                                         /*&&
                                 Math.max(s2[0][0],s2[1][0]+distLimit >= Math.min(s1[0][0],s1[1][0]) && Math.max(s1[0][0],s1[1][0])+distLimit >= Math.min(s2[0][0],s2[1][0])
                                     &&
                                  Math.max(s2[0][1],s2[1][1])+distLimit >= Math.min(s1[0][1],s1[1][1]) && Math.max(s1[0][1],s1[1][1])+distLimit >= Math.min(s2[0][1],s2[1][1])
                                    )*/
                                 )
+                                
+//    if(result)
+//        alert(Math.min(distanceFromLine(s1[0][0],s1[0][1],s2[0],s2[1]),distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]),distanceFromLine(s2[0][0],s2[0][1],s1[0],s1[1]),distanceFromLine(s2[1][0],s2[1][1],s1[0],s1[1])))
+    return result
 }
 
 function polygonOrder(polygon){
+    var parea = polygonArea([polygon])
+    return parea == 0 ? 0 : (parea > 0 ? -1 : 1)
     var minY = polygon.map(a=>a[1]).reduce((a,b)=>Math.min(a,b),Infinity)
     
     var minimal = polygon.filter(a => a[1] == minY).sort((a,b)=>b[0]-a[0])[0]
@@ -764,7 +1034,8 @@ function splitPolygonsByIntersectionsAndAddToNewPolygons(newPolygon,polygonInter
         var index1code = index1.join('#')
         var index2 = polygonIntersectionIndexes.pop()
         var index2code = index2.join('#')
-        if(!pointsEqual(newPolygon[index1[0]][index1[1]],newPolygon[index2[0]][index2[1]])){
+//        if(!pointsEqual(newPolygon[index1[0]][index1[1]],newPolygon[index2[0]][index2[1]])){
+        if(!pointsReallyEqual(newPolygon[index1[0]][index1[1]],newPolygon[index2[0]][index2[1]])){
             if(!leftBottom){
                 cycles[index2code] = index1code
             } else {
@@ -883,10 +1154,13 @@ function diffIntersectionPolygonsGeneralized(polygons, polygons2,x,y,diff,merge)
     
     var reallyIntersects = false
     
+    
     var allintersected = []
     for(var i in polygons){
         var polygon1 = polygons[i]
         var intersected1 = polygon1
+        var intersected1data = addIntersectionToPolygons(intersected1,intersected1)
+        intersected1 = intersected1data.shape
         for(var j in polygons2){
             var intersected1data = addIntersectionToPolygons(intersected1,polygons2[j])
             
@@ -902,6 +1176,9 @@ function diffIntersectionPolygonsGeneralized(polygons, polygons2,x,y,diff,merge)
     for(var i in polygons2){
         var polygon2 = polygons2[i]
         var intersected2 = polygon2
+        var intersected2data = addIntersectionToPolygons(intersected2,intersected2)
+        intersected2 = intersected2data.shape
+            
         for(var j in polygons){
             var intersected2data = addIntersectionToPolygons(intersected2,polygons[j])
             intersected2 = intersected2data.shape
@@ -917,10 +1194,15 @@ function diffIntersectionPolygonsGeneralized(polygons, polygons2,x,y,diff,merge)
                     point => point[0]
                 )
             ).flat()
-        ).flat()/*
-    var leftPoint = intersected1points.reduce((a,b) => Math.min(a,b),Infinity)
-    var rightPoint = intersected1points.reduce((a,b) => Math.max(a,b),-Infinity)
-    leftPoint = undefined*/
+        ).flat()
+    var bounds = multiPolygonBounds(polygons)
+    var leftPoint = bounds.left
+    var rightPoint = bounds.right
+    //var leftPoint = bounds.left
+    //var rightPoint = bounds.right
+//    var leftPoint = intersected1points.reduce((a,b) => Math.min(a,b),Infinity)
+//    var rightPoint = intersected1points.reduce((a,b) => Math.max(a,b),0)
+//    leftPoint = undefined
 
     var intersected2points = allintersected2.map(
             poly => poly.map(
@@ -936,11 +1218,11 @@ function diffIntersectionPolygonsGeneralized(polygons, polygons2,x,y,diff,merge)
         intersected2points
         )
         
-    xpoints = Array.from(new Set(xpoints)).sort((a,b) => a-b)//.filter(p => p >= Number(leftPoint)-1 && p <= Number(rightPoint)+1)
+    xpoints = Array.from(new Set(xpoints)).sort((a,b) => a-b)//.filter(p => p >= Number(leftPoint) && p <= Number(rightPoint))
     
     var structure = polygonStructure(xpoints)
-    allintersected.forEach(poly => intersectedToStructure(poly, xpoints, structure, true))
-    allintersected2.forEach(poly => intersectedToStructure(poly, xpoints, structure, false))
+    allintersected.forEach(poly => intersectedToStructure(poly, xpoints, structure, true,leftPoint,rightPoint))
+    allintersected2.forEach(poly => intersectedToStructure(poly, xpoints, structure, false,leftPoint,rightPoint))
 
     //console.log('xpoints',xpoints)
         
@@ -956,9 +1238,10 @@ function diffIntersectionPolygonsGeneralized(polygons, polygons2,x,y,diff,merge)
     var finalPolygons = polygonsFromStructure(structure,diff,merge)
     
 //    console.log('sss',structure)
+    //finalPolygons = addIntersectionToPolygons(finalPolygons,finalPolygons).shape
     return finalPolygons//.map(poly => poly.length >= 0 ? [poly[0]].concat(poly.slice(1).map(a => a.slice().reverse())) : [])//.concat(holes)
 }
-function polygonStructure(xpoints){  
+function polygonStructure(xpoints,leftPoint,rightPoint){  
     var structure = []
     for(var k=0;k<xpoints.length-1;k++){
         var xfrom = xpoints[k]
@@ -968,7 +1251,7 @@ function polygonStructure(xpoints){
     }
     return structure
 }
-function polygonsFromStructure(structure,diff,merge){
+function polygonsFromStructure(structure,diff,merge,leftPoint,rightPoint){
     var polygons = []
     
     var allSegmentsWithRelations = {}
@@ -1003,7 +1286,7 @@ function polygonsFromStructure(structure,diff,merge){
         
         var added = false
         var removed = false
-        
+                
         var startingSegment = null
 //        console.log('sbc',segmentsByCenter)
         for(var j in segmentsByCenter){
@@ -1023,8 +1306,13 @@ function polygonsFromStructure(structure,diff,merge){
             } else if(segmentsWithTheSameCenter.length == 1) {
                 var onlySegment = segmentsWithTheSameCenter[0]
             
-                if(!onlySegment.added)
+                if(!onlySegment.added){
                     removed = !removed
+                    
+                    //if(!removed) {
+                    //    delete notAddedStack[onlySegment.id]
+                    //}
+                }
                     
                 if(onlySegment.added)
                     added = !added
@@ -1037,345 +1325,351 @@ function polygonsFromStructure(structure,diff,merge){
                     var newStripPart = [startingSegment.from,startingSegment.to,onlySegment.to,onlySegment.from]
                     
                     //polygons.push([newStripPart])
-                    /*
-                    if(pointsEqual(startingSegment.from,onlySegment.from,1) && pointsEqual(startingSegment.to,onlySegment.to,1)){
-                        startingSegment = null
-                        continue
-                    }*/
+                    
+                    //if(pointsEqual(startingSegment.from,onlySegment.from,-2) && pointsEqual(startingSegment.to,onlySegment.to,-2)){
+                    //    startingSegment = null
+                    //    continue
+                    //}
  
-                    var segment1 = {
-                        from:startingSegment.to,
-                        to:startingSegment.from,
-                        madeFrom:startingSegment.madeFrom,
-                        madeTo:startingSegment.madeTo,
-                    }
-                    var segment2 = {
-                        from:onlySegment.to,
-                        to:startingSegment.to,
-                        madeFrom:null, //pionowy
-                        madeTo:null
-                    }
-                    var segment3 = {
-                        from:onlySegment.from,
-                        to:onlySegment.to,
-                        madeFrom:onlySegment.madeFrom,
-                        madeTo:onlySegment.madeTo
-                    }
-                    var segment4 = {
-                        from:startingSegment.from,
-                        to:onlySegment.from,
-                        madeFrom:null, //pionowy
-                        madeTo:null
-                    }
-                    segment1.segmentTo = segment4
-                    segment1.segmentFrom = segment2
-                    
-                    segment2.segmentTo = segment1
-                    segment2.segmentFrom = segment3
-                    
-                    segment3.segmentTo = segment2
-                    segment3.segmentFrom = segment4
-                    
-                    segment4.segmentTo = segment3
-                    segment4.segmentFrom = segment1
-                    
-                    
-                    addToDictWithId(allSegmentsWithRelations,segment1,id++)
-                    addToDictWithId(allSegmentsWithRelations,segment2,id++)
-                    addToDictWithId(allSegmentsWithRelations,segment3,id++)
-                    addToDictWithId(allSegmentsWithRelations,segment4,id++)
-                    
-                    
-                    if(segment2.from[1] == segment2.to[1]){
-                        segment1.segmentFrom = segment3
-                        segment3.segmentTo = segment1
-                        
-                        delete allSegmentsWithRelations[segment2.id]
-                    } else {
-                        newLastSegments.push(segment2)
-                    }
-                    
-                    if(segment4.from[1] == segment4.to[1]){
-                        segment1.segmentTo = segment3
-                        segment3.segmentFrom = segment1
-                        delete allSegmentsWithRelations[segment4.id]
-                    } else {
-                        var diffSegment = segment4
-                        
-                        var stap = false
-                        var modifiedLastSegments = lastSegments.slice()
-                        for(var k in lastSegments){
-                            var lastSegment = lastSegments[k]
-                            
-                            if(lastSegment.from[1] == diffSegment.to[1] && lastSegment.to[1] == diffSegment.from[1]){
-                                // /|\  | 
-                                //  |   |
-                                //  |   |
-                                //  |   |
-                                //  |  \|/
-                                
-                                var prevSegment = lastSegment.segmentFrom
-                                var nextSegment = lastSegment.segmentTo
-                                
-                                var segment3_ = diffSegment.segmentTo
-                                var segment1_ = diffSegment.segmentFrom
-                                
-                                prevSegment.segmentTo = segment3_
-                                segment3_.segmentFrom = prevSegment
-
-                                nextSegment.segmentFrom = segment1_
-                                segment1_.segmentTo = nextSegment
-                                
-                                delete allSegmentsWithRelations[lastSegment.id]
-                                delete allSegmentsWithRelations[diffSegment.id]
-                                
-                                modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
-                                
-                                break
-                            } else if(lastSegment.from[1] > diffSegment.to[1] && lastSegment.to[1] == diffSegment.from[1]){
-                                //console.log('last:',lastSegment.from,lastSegment.to,'diff:',diffSegment.from,diffSegment.to)
-                                // /|\  |
-                                //  |   |
-                                //  |  \|/
-                                //  |
-                                //  |
-                                
-                                var nextSegment = lastSegment.segmentTo
-                                
-                                var segment3_ = diffSegment.segmentTo
-                                var segment1_ = diffSegment.segmentFrom
-                                
-                                nextSegment.segmentFrom = segment1_
-                                segment1_.segmentTo = nextSegment
-                                
-                                lastSegment.to = segment3_.from
-
-                                lastSegment.segmentTo = segment3_
-                                segment3_.segmentFrom = lastSegment
-                                
-                                delete allSegmentsWithRelations[diffSegment.id]
-                                break
-                            } else if(lastSegment.from[1] == diffSegment.to[1] && lastSegment.to[1] < diffSegment.from[1]){
-                                //console.log('last:',lastSegment.from,lastSegment.to,'diff:',diffSegment.from,diffSegment.to)
-                                // /|\  
-                                //  |   
-                                //  |   |
-                                //  |   |
-                                //  |  \|/
-                                
-                                var prevSegment = lastSegment.segmentFrom
-                                
-                                var segment3_ = diffSegment.segmentTo
-                                var segment1_ = diffSegment.segmentFrom
-                                
-                                prevSegment.segmentTo = segment3_
-                                segment3_.segmentFrom = prevSegment
-                                
-                                lastSegment.from = segment1_.to
-                                
-                                lastSegment.segmentFrom = segment1_
-                                segment1_.segmentTo = lastSegment
-
-                                delete allSegmentsWithRelations[diffSegment.id]
-                                break
-                                //modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
-                            } else if(lastSegment.from[1] > diffSegment.to[1] && lastSegment.to[1] < diffSegment.from[1]){
-                                //console.log('last:',lastSegment.from,lastSegment.to,'diff:',diffSegment.from,diffSegment.to)
-                                // /|\  
-                                //  |   |
-                                //  |   |
-                                //  |  \|/
-                                //  |   
-                                
-                                var nextSegment = lastSegment.segmentTo
-                                var prevSegment = lastSegment.segmentFrom
-                                
-                                var segment3_ = diffSegment.segmentTo
-                                var segment1_ = diffSegment.segmentFrom
-                                
-                                var newSegment = {
-                                    from:segment1_.to,
-                                    to:lastSegment.to,
-                                    madeFrom:null,
-                                    madeTo:null
-                                }
-                                addToDictWithId(allSegmentsWithRelations,newSegment,id++)
-
-                                lastSegment.to = segment3_.from
-                                
-                                nextSegment.segmentFrom = newSegment
-                                newSegment.segmentTo = nextSegment
-                                
-                                newSegment.segmentFrom = segment1_
-                                segment1_.segmentTo = newSegment
-                                
-                                prevSegment.segmentTo = lastSegment
-                                lastSegment.segmentFrom = prevSegment
-                                
-                                lastSegment.segmentTo = segment3_
-                                segment3_.segmentFrom = lastSegment
-                                
-                                delete allSegmentsWithRelations[diffSegment.id]
-                                break
-                            } else if(lastSegment.from[1] < diffSegment.to[1] && lastSegment.to[1] == diffSegment.from[1]){
-                                // /|\  | 
-                                //  |   |
-                                //  |   |
-                                //      |
-                                //     \|/
-
-                                var nextSegment = lastSegment.segmentTo
-                                var prevSegment = lastSegment.segmentFrom
-                                
-                                var segment3_ = diffSegment.segmentTo
-                                var segment1_ = diffSegment.segmentFrom
-                                
-                                //console.log('last:',lastSegment,'diff:',diffSegment,'s1:',segment1,'next:',nextSegment,'prev:',prevSegment)
-                                
-                                nextSegment.segmentFrom = segment1_
-                                segment1_.segmentTo = nextSegment
-
-                                prevSegment.segmentTo = diffSegment
-                                diffSegment.segmentFrom = prevSegment
-                                
-                                diffSegment.from = lastSegment.from
-
-                                delete allSegmentsWithRelations[lastSegment.id]
-                                //delete allSegmentsWithRelations[diffSegment.id]
-                                
-                                modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
-                            } else if(lastSegment.from[1] == diffSegment.to[1] && lastSegment.to[1] > diffSegment.from[1]){
-                                //      | 
-                                //      | 
-                                // /|\  | 
-                                //  |   |
-                                //  |  \|/
-                                
-                                var nextSegment = lastSegment.segmentTo
-                                var prevSegment = lastSegment.segmentFrom
-                                
-                                var segment3_ = diffSegment.segmentTo
-                                var segment1_ = diffSegment.segmentFrom
-                                
-                                nextSegment.segmentFrom = diffSegment
-                                diffSegment.segmentTo = nextSegment
-
-                                prevSegment.segmentTo = segment3_
-                                segment3_.segmentFrom = prevSegment
-                                
-                                diffSegment.to = lastSegment.to
-
-                                delete allSegmentsWithRelations[lastSegment.id]
-                                //delete allSegmentsWithRelations[diffSegment.id]
-                                
-                                modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
-                                break
-                            } else if(lastSegment.from[1] < diffSegment.to[1] && lastSegment.to[1] > diffSegment.from[1]){
-                                //      |
-                                // /|\  | 
-                                //  |   |
-                                //  |   |
-                                //     \|/
-
-                                var nextSegment = lastSegment.segmentTo
-                                var prevSegment = lastSegment.segmentFrom
-                                
-                                var segment3_ = diffSegment.segmentTo
-                                var segment1_ = diffSegment.segmentFrom
-                                
-                                var newSegment = {
-                                    from:segment1_.to,
-                                    to:lastSegment.to,
-                                    madeFrom:null,
-                                    madeTo:null
-                                }
-                                addToDictWithId(allSegmentsWithRelations,newSegment,id++)
-                                
-//                                console.log('last:',lastSegment,'diff:',diffSegment,'s1:',segment1,'next:',nextSegment,'prev:',prevSegment)
-                                
-                                nextSegment.segmentFrom = newSegment
-                                newSegment.segmentTo = nextSegment
-                                
-                                newSegment.segmentFrom = segment1_
-                                segment1_.segmentTo = newSegment
-
-                                prevSegment.segmentTo = diffSegment
-                                diffSegment.segmentFrom = prevSegment
-                                
-                                diffSegment.from = lastSegment.from
-
-                                delete allSegmentsWithRelations[lastSegment.id]
-                                //delete allSegmentsWithRelations[diffSegment.id]
-                                
-                                modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
-                            } else if(lastSegment.from[1] < diffSegment.to[1] && lastSegment.to[1] < diffSegment.from[1] && lastSegment.from[1] > diffSegment.from[1]){
-                                // /|\  
-                                //  |   |
-                                //  |   |
-                                //  |   |
-                                //     \|/
-                                
-                                var nextSegment = lastSegment.segmentTo
-                                var prevSegment = lastSegment.segmentFrom
-                                
-                                var segment3_ = diffSegment.segmentTo
-                                var segment1_ = diffSegment.segmentFrom
-                                
-                                
-                                diffSegment.from = lastSegment.from
-                                lastSegment.from = segment1_.to
-                                
-                                diffSegment.segmentFrom = prevSegment
-                                prevSegment.segmentTo = diffSegment
-                                
-                                lastSegment.segmentFrom = segment1_
-                                segment1_.segmentTo = lastSegment
-
-                                break
-                            } else if(lastSegment.from[1] > diffSegment.to[1] && lastSegment.to[1] > diffSegment.from[1] && lastSegment.from[1] < diffSegment.from[1]){
-                                //      |
-                                // /|\  |
-                                //  |   |
-                                //  |  \|/
-                                //  |   
-                                
-                                var nextSegment = lastSegment.segmentTo
-                                var prevSegment = lastSegment.segmentFrom
-                                
-                                var segment3_ = diffSegment.segmentTo
-                                var segment1_ = diffSegment.segmentFrom
-                                
-                                
-                                var newSegment = {
-                                    from:segment1_.to,
-                                    to:lastSegment.to,
-                                    madeFrom:null,
-                                    madeTo:null
-                                }
-                                addToDictWithId(allSegmentsWithRelations,newSegment,id++)
-                                
-                                
-                                diffSegment.to = lastSegment.to
-                                lastSegment.to = segment3_.from
-                                
-                                nextSegment.segmentFrom = newSegment
-                                newSegment.segmentTo = nextSegment
-                                
-                                lastSegment.segmentTo = segment3_
-                                segment3_.segmentFrom = lastSegment
-                                
-                                delete allSegmentsWithRelations[diffSegment.id]
-
-                                break
-                            }
+                    //if(Object.keys(notAddedStack).length == 0){
+                        var segment1 = {
+                            from:startingSegment.to,
+                            to:startingSegment.from,
+                            madeFrom:startingSegment.madeFrom,
+                            madeTo:startingSegment.madeTo,
                         }
-                        lastSegments = modifiedLastSegments
-                    }
+                        var segment2 = {
+                            from:onlySegment.to,
+                            to:startingSegment.to,
+                            madeFrom:null, //pionowy
+                            madeTo:null
+                        }
+                        var segment3 = {
+                            from:onlySegment.from,
+                            to:onlySegment.to,
+                            madeFrom:onlySegment.madeFrom,
+                            madeTo:onlySegment.madeTo
+                        }
+                        var segment4 = {
+                            from:startingSegment.from,
+                            to:onlySegment.from,
+                            madeFrom:null, //pionowy
+                            madeTo:null
+                        }
+                        segment1.segmentTo = segment4
+                        segment1.segmentFrom = segment2
+                        
+                        segment2.segmentTo = segment1
+                        segment2.segmentFrom = segment3
+                        
+                        segment3.segmentTo = segment2
+                        segment3.segmentFrom = segment4
+                        
+                        segment4.segmentTo = segment3
+                        segment4.segmentFrom = segment1
+                        
+                        
+                        addToDictWithId(allSegmentsWithRelations,segment1,id++)
+                        addToDictWithId(allSegmentsWithRelations,segment2,id++)
+                        addToDictWithId(allSegmentsWithRelations,segment3,id++)
+                        addToDictWithId(allSegmentsWithRelations,segment4,id++)
+                        
+                        
+                        if(segment2.from[1] == segment2.to[1]){
+                            segment1.segmentFrom = segment3
+                            segment3.segmentTo = segment1
+                            
+                            delete allSegmentsWithRelations[segment2.id]
+                        } else {
+                            newLastSegments.push(segment2)
+                        }
+                        
+                        if(segment4.from[1] == segment4.to[1]){
+                            segment1.segmentTo = segment3
+                            segment3.segmentFrom = segment1
+                            delete allSegmentsWithRelations[segment4.id]
+                        } else {
+                            var diffSegment = segment4
+                            
+                            var stap = false
+                            var modifiedLastSegments = lastSegments.slice()
+                            for(var k in lastSegments){
+                                var lastSegment = lastSegments[k]
+                                
+                                if(lastSegment.from[1] == diffSegment.to[1] && lastSegment.to[1] == diffSegment.from[1]){
+                                    // /|\  | 
+                                    //  |   |
+                                    //  |   |
+                                    //  |   |
+                                    //  |  \|/
+                                    
+                                    var prevSegment = lastSegment.segmentFrom
+                                    var nextSegment = lastSegment.segmentTo
+                                    
+                                    var segment3_ = diffSegment.segmentTo
+                                    var segment1_ = diffSegment.segmentFrom
+                                    
+                                    prevSegment.segmentTo = segment3_
+                                    segment3_.segmentFrom = prevSegment
+
+                                    nextSegment.segmentFrom = segment1_
+                                    segment1_.segmentTo = nextSegment
+                                    
+                                    delete allSegmentsWithRelations[lastSegment.id]
+                                    delete allSegmentsWithRelations[diffSegment.id]
+                                    
+                                    modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
+                                    
+                                    break
+                                } else if(lastSegment.from[1] > diffSegment.to[1] && lastSegment.to[1] == diffSegment.from[1]){
+                                    //console.log('last:',lastSegment.from,lastSegment.to,'diff:',diffSegment.from,diffSegment.to)
+                                    // /|\  |
+                                    //  |   |
+                                    //  |  \|/
+                                    //  |
+                                    //  |
+                                    
+                                    var nextSegment = lastSegment.segmentTo
+                                    
+                                    var segment3_ = diffSegment.segmentTo
+                                    var segment1_ = diffSegment.segmentFrom
+                                    
+                                    nextSegment.segmentFrom = segment1_
+                                    segment1_.segmentTo = nextSegment
+                                    
+                                    lastSegment.to = segment3_.from
+
+                                    lastSegment.segmentTo = segment3_
+                                    segment3_.segmentFrom = lastSegment
+                                    
+                                    delete allSegmentsWithRelations[diffSegment.id]
+                                    break
+                                } else if(lastSegment.from[1] == diffSegment.to[1] && lastSegment.to[1] < diffSegment.from[1]){
+                                    //console.log('last:',lastSegment.from,lastSegment.to,'diff:',diffSegment.from,diffSegment.to)
+                                    // /|\  
+                                    //  |   
+                                    //  |   |
+                                    //  |   |
+                                    //  |  \|/
+                                    
+                                    var prevSegment = lastSegment.segmentFrom
+                                    
+                                    var segment3_ = diffSegment.segmentTo
+                                    var segment1_ = diffSegment.segmentFrom
+                                    
+                                    prevSegment.segmentTo = segment3_
+                                    segment3_.segmentFrom = prevSegment
+                                    
+                                    lastSegment.from = segment1_.to
+                                    
+                                    lastSegment.segmentFrom = segment1_
+                                    segment1_.segmentTo = lastSegment
+
+                                    delete allSegmentsWithRelations[diffSegment.id]
+                                    break
+                                    //modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
+                                } else if(lastSegment.from[1] > diffSegment.to[1] && lastSegment.to[1] < diffSegment.from[1]){
+                                    //console.log('last:',lastSegment.from,lastSegment.to,'diff:',diffSegment.from,diffSegment.to)
+                                    // /|\  
+                                    //  |   |
+                                    //  |   |
+                                    //  |  \|/
+                                    //  |   
+                                    
+                                    var nextSegment = lastSegment.segmentTo
+                                    var prevSegment = lastSegment.segmentFrom
+                                    
+                                    var segment3_ = diffSegment.segmentTo
+                                    var segment1_ = diffSegment.segmentFrom
+                                    
+                                    var newSegment = {
+                                        from:segment1_.to,
+                                        to:lastSegment.to,
+                                        madeFrom:null,
+                                        madeTo:null
+                                    }
+                                    addToDictWithId(allSegmentsWithRelations,newSegment,id++)
+
+                                    lastSegment.to = segment3_.from
+                                    
+                                    nextSegment.segmentFrom = newSegment
+                                    newSegment.segmentTo = nextSegment
+                                    
+                                    newSegment.segmentFrom = segment1_
+                                    segment1_.segmentTo = newSegment
+                                    
+                                    prevSegment.segmentTo = lastSegment
+                                    lastSegment.segmentFrom = prevSegment
+                                    
+                                    lastSegment.segmentTo = segment3_
+                                    segment3_.segmentFrom = lastSegment
+                                    
+                                    delete allSegmentsWithRelations[diffSegment.id]
+                                    break
+                                } else if(lastSegment.from[1] < diffSegment.to[1] && lastSegment.to[1] == diffSegment.from[1]){
+                                    // /|\  | 
+                                    //  |   |
+                                    //  |   |
+                                    //      |
+                                    //     \|/
+
+                                    var nextSegment = lastSegment.segmentTo
+                                    var prevSegment = lastSegment.segmentFrom
+                                    
+                                    var segment3_ = diffSegment.segmentTo
+                                    var segment1_ = diffSegment.segmentFrom
+                                    
+                                    //console.log('last:',lastSegment,'diff:',diffSegment,'s1:',segment1,'next:',nextSegment,'prev:',prevSegment)
+                                    
+                                    nextSegment.segmentFrom = segment1_
+                                    segment1_.segmentTo = nextSegment
+
+                                    prevSegment.segmentTo = diffSegment
+                                    diffSegment.segmentFrom = prevSegment
+                                    
+                                    diffSegment.from = lastSegment.from
+
+                                    delete allSegmentsWithRelations[lastSegment.id]
+                                    //delete allSegmentsWithRelations[diffSegment.id]
+                                    
+                                    modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
+                                } else if(lastSegment.from[1] == diffSegment.to[1] && lastSegment.to[1] > diffSegment.from[1]){
+                                    //      | 
+                                    //      | 
+                                    // /|\  | 
+                                    //  |   |
+                                    //  |  \|/
+                                    
+                                    var nextSegment = lastSegment.segmentTo
+                                    var prevSegment = lastSegment.segmentFrom
+                                    
+                                    var segment3_ = diffSegment.segmentTo
+                                    var segment1_ = diffSegment.segmentFrom
+                                    
+                                    nextSegment.segmentFrom = diffSegment
+                                    diffSegment.segmentTo = nextSegment
+
+                                    prevSegment.segmentTo = segment3_
+                                    segment3_.segmentFrom = prevSegment
+                                    
+                                    diffSegment.to = lastSegment.to
+
+                                    delete allSegmentsWithRelations[lastSegment.id]
+                                    //delete allSegmentsWithRelations[diffSegment.id]
+                                    
+                                    modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
+                                    break
+                                } else if(lastSegment.from[1] < diffSegment.to[1] && lastSegment.to[1] > diffSegment.from[1]){
+                                    //      |
+                                    // /|\  | 
+                                    //  |   |
+                                    //  |   |
+                                    //     \|/
+
+                                    var nextSegment = lastSegment.segmentTo
+                                    var prevSegment = lastSegment.segmentFrom
+                                    
+                                    var segment3_ = diffSegment.segmentTo
+                                    var segment1_ = diffSegment.segmentFrom
+                                    
+                                    var newSegment = {
+                                        from:segment1_.to,
+                                        to:lastSegment.to,
+                                        madeFrom:null,
+                                        madeTo:null
+                                    }
+                                    addToDictWithId(allSegmentsWithRelations,newSegment,id++)
+                                    
+    //                                console.log('last:',lastSegment,'diff:',diffSegment,'s1:',segment1,'next:',nextSegment,'prev:',prevSegment)
+                                    
+                                    nextSegment.segmentFrom = newSegment
+                                    newSegment.segmentTo = nextSegment
+                                    
+                                    newSegment.segmentFrom = segment1_
+                                    segment1_.segmentTo = newSegment
+
+                                    prevSegment.segmentTo = diffSegment
+                                    diffSegment.segmentFrom = prevSegment
+                                    
+                                    diffSegment.from = lastSegment.from
+
+                                    delete allSegmentsWithRelations[lastSegment.id]
+                                    //delete allSegmentsWithRelations[diffSegment.id]
+                                    
+                                    modifiedLastSegments = lastSegments.filter(a => a != lastSegment)
+                                } else if(lastSegment.from[1] < diffSegment.to[1] && lastSegment.to[1] < diffSegment.from[1] && lastSegment.from[1] > diffSegment.from[1]){
+                                    // /|\  
+                                    //  |   |
+                                    //  |   |
+                                    //  |   |
+                                    //     \|/
+                                    
+                                    var nextSegment = lastSegment.segmentTo
+                                    var prevSegment = lastSegment.segmentFrom
+                                    
+                                    var segment3_ = diffSegment.segmentTo
+                                    var segment1_ = diffSegment.segmentFrom
+                                    
+                                    
+                                    diffSegment.from = lastSegment.from
+                                    lastSegment.from = segment1_.to
+                                    
+                                    diffSegment.segmentFrom = prevSegment
+                                    prevSegment.segmentTo = diffSegment
+                                    
+                                    lastSegment.segmentFrom = segment1_
+                                    segment1_.segmentTo = lastSegment
+                                } else if(lastSegment.from[1] > diffSegment.to[1] && lastSegment.to[1] > diffSegment.from[1] && lastSegment.to[1] < diffSegment.to[1]){
+                                    //      |
+                                    // /|\  |
+                                    //  |   |
+                                    //  |  \|/
+                                    //  |   
+                                    
+                                    var nextSegment = lastSegment.segmentTo
+                                    var prevSegment = lastSegment.segmentFrom
+                                    
+                                    var segment3_ = diffSegment.segmentTo
+                                    var segment1_ = diffSegment.segmentFrom
+                                    
+                                    /*
+                                    var newSegment = {
+                                        from:segment1_.to,
+                                        to:lastSegment.to,
+                                        madeFrom:null,
+                                        madeTo:null
+                                    }
+                                    addToDictWithId(allSegmentsWithRelations,newSegment,id++)
+                                    */
+                                    
+                                    diffSegment.to = lastSegment.to
+                                    lastSegment.to = segment3_.from
+                                    
+                                    nextSegment.segmentFrom = diffSegment
+                                    diffSegment.segmentTo = nextSegment
+                                    
+                                    diffSegment.segmentFrom = segment1_
+                                    segment1_.segmentTo = diffSegment
+                                    
+                                    lastSegment.segmentTo = segment3_
+                                    segment3_.segmentFrom = lastSegment
+                                    
+                                    //delete allSegmentsWithRelations[diffSegment.id]
+
+                                    break
+                                }
+                            }
+                            lastSegments = modifiedLastSegments
+                        }
+                    //}
 
                                         
                     startingSegment = null
                 }
             }
+            //if(removed && !removedBefore) {
+            //    notAddedStack[onlySegment.id] = true
+            //}
         }
         lastSegments = newLastSegments.sort((a,b) => a.from[1]-b.from[1])
         newLastSegments = []
@@ -1403,11 +1697,12 @@ function polygonsFromStructure(structure,diff,merge){
             previousSegment = currentSegment
             guard2++
         }
-        polygons.push([polygon])
+        if(polygon.length > 0)
+            polygons.push([polygon])
         guard++
     }
     
-    return polygonsWithHolesFromPolygonSet(polygons)
+    return polygonsWithHolesFromPolygonSet(polygons.filter(a => a.length > 0))
 }
 function polygonsWithHolesFromPolygonSet(polygons){
     var polygonGraph = {}
@@ -1420,24 +1715,24 @@ function polygonsWithHolesFromPolygonSet(polygons){
                 if(i != j){
                     var polygon2 = polygons[j]
                     
-                    for(var k = 0;k<polygon2[0].length && k < 3;k++)
-                    if(polygon2[0].length > 0 && almostHitTest([polygon1[0]], polygon2[0][k][0], polygon2[0][k][1],30)){
+                    if(polygon2[0].length > 0 && (multiPointHitTest([polygon1[0]], polygon2[0]/*.slice(0,10)*/,30)/* && !multiPointHitTest([polygon2[0]], polygon1[0])/* || false && multiPointAlmostHitTest([polygon1[0]], polygon2[0], 28)*/)){
+//                    for(var k = 0;k<polygon2[0].length && k < 3;k++)
+//                    if(polygon2[0].length > 0 && (almostHitTest([polygon1[0]], polygon2[0][k][0], polygon2[0][k][1],-4) || almostHitTest([polygon1[0]], polygon2[0][k][0], polygon2[0][k][1],28))){
+//                    if(polygon2[0].length > 0 && almostHitTest([polygon1[0]], polygon2[0][k][0], polygon2[0][k][1],1)){
                         polygonGraph[i][j] = true
+                        //break
                     }
                 }
             }
         }
     }
     for(var i in polygonGraph){
-        if(i in polygonGraph)
-            for(var j in polygonGraph[i]){
-                if(j in polygonGraph[i]){
-                    for(var k in polygonGraph[j]){
-                        if(polygonGraph[i][k])
-                            delete polygonGraph[i][k]
-                    }
-                }
+        for(var j in polygonGraph[i]){
+            for(var k in polygonGraph[j]){
+                if(polygonGraph[i][k])
+                    delete polygonGraph[i][k]
             }
+        }
     }
     
     var finalPolygons = []
@@ -1463,7 +1758,7 @@ function addToDictWithId(dict,object,id){
     object.id = id
 }
 
-function intersectedToStructure(polygon,xpoints,structure,added,leftPoint){  
+function intersectedToStructure(polygon,xpoints,structure,added, leftPoint, rightPoint){  
     var segmentsByStartingPointX = {}
     for(var k=0;k<xpoints.length-1;k++){
         var xfrom = xpoints[k]
@@ -1476,12 +1771,22 @@ function intersectedToStructure(polygon,xpoints,structure,added,leftPoint){
             point1 = band[(j)%band.length]
             point2 = band[(Number(j)+1)%band.length]
             
-            var startingPointX = Math.min(point1[0],point2[0])
-            if(leftPoint != undefined)
-                startingPointX = Math.max(leftPoint,startingPointX)
+            //if(point1[0] != point2[0] || point1[1] != point2[1]){
             
-            if(startingPointX in segmentsByStartingPointX)
-                segmentsByStartingPointX[startingPointX].segments.push({from:point1,to:point2})
+                var leftStartingPoint = Math.min(point1[0],point2[0])
+                var rightStartingPoint = Math.max(point1[0],point2[0])
+                if(leftStartingPoint <= rightPoint || rightStartingPoint >= leftPoint){
+                    
+                    var startingPointX = Math.min(point1[0],point2[0])
+//                    if(leftPoint != undefined)
+//                        startingPointX = Math.max(leftPoint,startingPointX)
+                    
+                    if(startingPointX in segmentsByStartingPointX)
+                        segmentsByStartingPointX[startingPointX].segments.push({from:point1,to:point2,id:i})
+                }
+                
+                //console.log(leftStartingPoint,leftPoint,rightStartingPoint,rightPoint)
+            //}
         }
     }
     for(var i in segmentsByStartingPointX){
@@ -1505,7 +1810,7 @@ function intersectedToStructure(polygon,xpoints,structure,added,leftPoint){
                         var yfrom = point1[0] == xfrom ? point1[1] : lf2pa * xfrom + lf2pb
                         var yto = point2[0] == xto ? point2[1] : lf2pa * xto + lf2pb
                         
-                        structure[k].segments.push({from:[xfrom,yfrom],to:[xto,yto],center:[(xfrom+xto)/2,(yfrom+yto)/2],madeFrom:point1,madeTo:point2,added:added})
+                        structure[k].segments.push({from:[xfrom,yfrom],to:[xto,yto],center:[(xfrom+xto)/2,(yfrom+yto)/2],madeFrom:point1,madeTo:point2,added:added,id:segment.id})
                     }
                 }
                 if(point2[0] < point1[0]){
@@ -1517,7 +1822,7 @@ function intersectedToStructure(polygon,xpoints,structure,added,leftPoint){
                         var yfrom = point2[0] == xfrom ? point2[1] : lf2pa * xfrom + lf2pb
                         var yto = point1[0] == xto ? point1[1] : lf2pa * xto + lf2pb
                         
-                        structure[k].segments.push({from:[xfrom,yfrom],to:[xto,yto],center:[(xfrom+xto)/2,(yfrom+yto)/2],madeFrom:point1,madeTo:point2,added:added})
+                        structure[k].segments.push({from:[xfrom,yfrom],to:[xto,yto],center:[(xfrom+xto)/2,(yfrom+yto)/2],madeFrom:point1,madeTo:point2,added:added,id:segment.id})
                     }
                 }
             }
@@ -1558,6 +1863,168 @@ function intersectedToStructureOld(polygon,xpoints,structure,added){
             }
         }
     }
+}
+function bandSegmentsToOneDirectionPath(polygonSegments){
+    var oneDirectionPaths = []
+    var previousDirectionRight = null
+    var directionRight = null
+    var currentOneDirectionPath = []
+    var firstDirectionRight = null
+    for(var i in polygonSegments){
+        var segment = polygonSegments[i]
+        var point1 = segment.segment[0]
+        var point2 = segment.segment[1]
+        
+        if(point1[0] < point2[0]){
+            directionRight = true
+        } else if(point1[0] == point2[0]){
+            directionRight = null
+        } else {
+            directionRight = false
+        }
+        
+        if(i == 0)
+            firstDirectionRight = directionRight
+        if(i > 0 && previousDirectionRight != directionRight){
+            if(directionRight === false)
+                currentOneDirectionPath.reverse()
+            oneDirectionPaths.push(currentOneDirectionPath)
+            currentOneDirectionPath = []
+        }
+        currentOneDirectionPath.push(segment)
+        
+        previousDirectionRight = directionRight
+    }
+    if(directionRight === false)
+        currentOneDirectionPath.reverse()
+    oneDirectionPaths.push(currentOneDirectionPath)
+
+    if(directionRight === firstDirectionRight){
+        var last = oneDirectionPaths.pop()
+        oneDirectionPaths[0] = last.concat(oneDirectionPaths[0])
+    }
+        
+    return oneDirectionPaths
+}
+function polygonSegmentsToOneDirectionPath(polygonSegments){
+    return polygonSegments.map(band => bandSegmentsToOneDirectionPath(band)).flat()
+}
+function iterateOverPolygons(polygon1, polygon2){
+    
+}
+function simplifyVoronoi(polygon,landCache){
+    const precision = 4
+    var newPolygon = polygon.map(band => band.map( point => 
+                    (this.landCache == undefined || point[0]+'#'+point[1] in this.landCache)
+                        ? point
+                        : [Math.round(point[0]/precision)*precision, Math.round(point[1]/precision)*precision]
+                ))
+    
+    var newerPolygon = []
+    
+    for(var i in newPolygon){
+        var band = newPolygon[i]
+        
+        var newBand = []
+        for(var j = 0;j<band.length;j++){
+            var point1 = band[j]
+            var point2 = band[(Number(j)+band.length-1)%band.length]
+            
+            if(point1[0] != point2[0] || point1[1] != point2[1])
+                newBand.push(point1)
+        }
+        if(newBand.length > 2){
+            newerPolygon.push(newBand)
+        } else {
+            newerPolygon.push(band)
+        }
+    }
+    newPolygon = newerPolygon
+    return newPolygon
+    
+    var polygonSegments = []
+    for(var i in newPolygon){
+        var band = newPolygon[i]
+        
+        var segments = []
+        for(var j = 0;j<band.length;j++){
+            var point1 = band[j]
+            var point2 = band[(j-(-1))%band.length]
+            
+            segments.push({segment:[point1,point2],to:null,crossings:[],startX:Math.min(point1[0],point2[0]),endX:Math.max(point1[0],point2[0]),firstBand:i == 0})
+        }
+        for(var j = 0;j<segments.length;j++){
+            segments[j].to = segments[Number(j+1) % segments.length]
+        }
+        polygonSegments.push(segments)
+    }
+    var oneDirectionSegments = polygonSegmentsToOneDirectionPath(polygonSegments)
+    var xpoints = newPolygon.map(band => band.map(point => point[0])).flat().sort((a,b) => a-b)
+    var oneDirectionSegmentIndexes = oneDirectionSegments.map(a => 0)
+    for(var i in xpoints){
+        var xpoint = xpoints[i]
+        
+        var segmentsInBetween = []
+        
+        for(var j in oneDirectionSegmentIndexes){
+            var segment = oneDirectionSegments[j][oneDirectionSegmentIndexes[j]]
+
+            while(oneDirectionSegmentIndexes[j] < oneDirectionSegments[j].length && segment.endX < xpoint){
+                oneDirectionSegmentIndexes[j]++
+                if(oneDirectionSegmentIndexes[j] < oneDirectionSegments[j].length)
+                    segment = oneDirectionSegments[j][oneDirectionSegmentIndexes[j]]
+            }
+            if(oneDirectionSegmentIndexes[j] < oneDirectionSegments[j].length){
+                if(segment.startX <= xpoint && segment.endX >= xpoint){
+                    segmentsInBetween.push(segment)
+                }
+            }
+        }
+        for(var i in segmentsInBetween){
+            var ps1 = segmentsInBetween[i]
+            for(var j in segmentsInBetween){
+                var ps2 = segmentsInBetween[j]
+                    if(i < j && !pointsReallyEqual(ps1.segment[0],ps2.segment[1]) && !pointsReallyEqual(ps1.segment[1],ps2.segment[0]) && segmentsIntersecting(ps1.segment[0],ps1.segment[1],ps2.segment[0],ps2.segment[1])){
+                        console.log('geg')
+                        var isection = segmentsIntersection(ps1.segment[0],ps1.segment[1],ps2.segment[0],ps2.segment[1])
+                        ps1.crossings.push({intersection:isection,segment:ps2})
+                        ps2.crossings.push({intersection:isection,segment:ps1})
+                        intersectionHappened = true
+                    }
+
+            }
+        }
+    }
+    
+    var segments = oneDirectionSegments.flat().flat()
+    
+    /*
+    var intersectionHappened = false
+    polygonsegments = polygonsegments.flat()
+    for(var i in polygonsegments){
+        var ps1 = polygonsegments[i]
+        for(var j in polygonsegments){
+            var ps2 = polygonsegments[j]
+            if(ps1 != ps2 && !pointsReallyEqual(ps1.segment[0],ps2.segment[1]) && !pointsReallyEqual(ps1.segment[1],ps2.segment[0]) && segmentsIntersecting(ps1.segment[0],ps1.segment[1],ps2.segment[0],ps2.segment[1])){
+                console.log('geg')
+                if(ps1.to != null)
+                    ps1.to = ps1.to.to
+                ps1.to = null
+                intersectionHappened = true
+            }
+        }
+    }*/
+    //if(intersectionHappened)
+    //    return diffPolygons(newPolygon,[])
+    
+    return newerPolygon
+
+                    /*oldVoronoi = oldVoronoi.map(poly => poly.map(band => band.map( point => 
+                    (this.landCache == undefined || point[0]+'#'+point[1] in this.landCache)
+                        ? point
+                        : [Math.round(point[0]*precision)/precision, Math.round(point[1]*precision)/precision]
+                )))*/
+
 }
 function diffPolygonsOld2(polygons, polygon2,x,y){  //polygons,a,b,bottom
     var newPolygons = []
@@ -2225,9 +2692,39 @@ function intervalTreeOfSegmentsRecursive(segments){
     
     return {}
 }
+function addIntersectionsToSegments(polygon1segments, polygon2segments){
+    return addIntersectionsToSegmentsRecursive(polygon1segments, polygon2segments,0)
+}
+
+function addIntersectionsToSegmentsRecursive(polygon1segments, polygon2segments,dimension){
+    if(polygon1segments.length == 1){
+        var segment1 = polygon1segments[0]
+    
+        for(var i in polygon2segments){
+            var segment2 = polygon2segments[i]
+            
+            var intersections = segmentsIntersectionsWithSegment(segment1.segment[0],segment1.segment[1],segment2.segment[0],segment2.segment[1])
+            segment1.crossings = segment1.crossings.concat(intersections)
+        }
+        return segment1.crossings.length > 0
+    } else if(polygon1segments.length > 1){
+        var pivot = Math.floor(polygon1segments.length/2)
+        polygon1segments.sort((a,b) => dimension ? (a.centerY - b.centerY) : (a.centerX - b.centerY))
+
+        var leftSegments = polygon1segments.slice(0,pivot)
+        var leftSegmentsEnd = leftSegments.map(a => dimension ? a.endY : a.endX).reduce((a,b) => Math.max(a,b),-Infinity)
+        
+        var rightSegments = polygon1segments.slice(pivot)
+        var rightSegmentsStart = rightSegments.map(a => dimension ? a.startY : a.startX).reduce((a,b) => Math.min(a,b),Infinity)
+        
+        return addIntersectionsToSegmentsRecursive(leftSegments,polygon2segments.filter(a => (dimension ? a.startY : a.startX) <= leftSegmentsEnd),dimension)
+             | addIntersectionsToSegmentsRecursive(rightSegments,polygon2segments.filter(a => (dimension ? a.startY : a.endX) >= rightSegmentsStart),dimension)
+    }
+}
 function addIntersectionToPolygons(polygon1,polygon2){
     var polygon1segments = []
     
+    var bounds1 = polygonBounds(polygon1)
     for(var i in polygon1){
         var band1 = polygon1[i]
         
@@ -2236,44 +2733,78 @@ function addIntersectionToPolygons(polygon1,polygon2){
             var point1 = band1[j]
             var point2 = band1[(j-(-1))%band1.length]
             
-            segments.push({segment:[point1,point2],to:null,crossings:[],startX:Math.min(point1[0],point2[0]),endX:Math.max(point1[0],point2[0]),firstBand:i == 0})
+            //if(point1[0] != point2[0] || point1[1] != point2[1])
+                segments.push({segment:[point1,point2],to:null,crossings:[],startX:Math.min(point1[0],point2[0]),endX:Math.max(point1[0],point2[0]),centerX:(point1[0],point2[0])/2,startY:Math.min(point1[1],point2[1]),endY:Math.max(point1[1],point2[1]),centerY:(point1[1],point2[1])/2,firstBand:i == 0,firstBand:i == 0})
         }
-        for(var j = 0;j<band1.length;j++){
+        for(var j = 0;j<segments.length;j++){
             segments[j].to = segments[Number(j+1) % segments.length]
         }
         polygon1segments.push(segments)
     }
     polygon1segments = polygon1segments.flat()
     
-    var polygon2segments = getPolygonSegments(polygon2).map(segment => new Object({segment:segment,startX:Math.min(segment[0][0],segment[1][0]),endX:Math.max(segment[0][0],segment[1][0])}))
+    var polygon2segments = getPolygonSegments(polygon2)
+        //.filter(a => a[0][0] != a[1][0] || a[1][0] != a[1][1])
+        //.filter(a => boundsIntersectingSegment(bounds1,a))
+        .map(segment => new Object({segment:segment,startX:Math.min(segment[0][0],segment[1][0]),endX:Math.max(segment[0][0],segment[1][0]),startY:Math.min(segment[0][1],segment[1][1]),endY:Math.max(segment[0][1],segment[1][1])}))
+    //var polygon2segments = polygons.map(polygon2 => getPolygonSegments(polygon2)).flat()/*.filter(a => a[0][0] != a[1][0] || a[1][0] != a[1][1])*/.map(segment => new Object({segment:segment,startX:Math.min(segment[0][0],segment[1][0]),endX:Math.max(segment[0][0],segment[1][0])}))
     
-    polygon1segments.sort((a,b) => a.endX - b.endX)
-    polygon2segments.sort((a,b) => a.startX - b.startX)
+    polygon1segments.sort((a,b) => a.centerX - b.centerX)
+//    polygon2segments.sort((a,b) => a.startX - b.startX)
     
     var six = 0
     
     var reallyIntersects = false
+    reallyIntersects = addIntersectionsToSegments(polygon1segments, polygon2segments)
+    
+    /*
     for(var i = 0;i<polygon1segments.length;i++){
         var segment1 = polygon1segments[i]
-        
-        for(var j = 0;j<polygon2segments.length && polygon2segments[j].startX < segment1.endX;j++){
+        for(var j = 0;j<polygon2segments.length && polygon2segments[j].startX <= segment1.endX;j++){
             var segment2 = polygon2segments[j]
-            
                 
             var intersections = segmentsIntersectionsWithSegment(segment1.segment[0],segment1.segment[1],segment2.segment[0],segment2.segment[1])
             if(intersections.length > 0)
                 reallyIntersects = true
             segment1.crossings = segment1.crossings.concat(intersections)
         }
+        
         while(six < polygon2segments.length && polygon2segments[six].endX < segment1.startX){
             six++
             continue
         }
-    }
-    if(!reallyIntersects)
-        return {shape:polygon1,intersects:false}
+        
+    }*/
+    /*
+    var ix = 0
+    var jx = 0
+    while(ix < polygon1segments.length && jx < polygon2segments.length){
+        var segment1 = polygon1segments[ix]
+        var segment2 = polygon2segments[jx]
+
+        var intersections = segmentsIntersectionsWithSegment(segment1.segment[0],segment1.segment[1],segment2.segment[0],segment2.segment[1])
+        if(intersections.length > 0)
+            reallyIntersects = true
+        segment1.crossings = segment1.crossings.concat(intersections)
+
+        if(ix >= polygon1segments.length){
+            jx++
+        } else if(jx >= polygon2segments.length){
+            ix++
+        } else if(ix < polygon1segments.length-1 && polygon1segments[ix+1].endX < polygon2segments[jx].endX){
+            ix++
+        } else if(jx < polygon2segments.length-1 && polygon1segments[ix].endX > polygon2segments[jx+1].endX){
+            jx++
+        } else if(jx < polygon1segments.length) {
+            ix++
+        } else {
+            jx++
+        }
+    }*/
+    //if(!reallyIntersects)
+    //    return {shape:polygon1,intersects:false}
     
-    const precision = 4//2**30
+    const precision = 2**1
     var newPolygon = []
     while(polygon1segments.length > 0){
         var firstSegment = polygon1segments[0]
@@ -2293,7 +2824,7 @@ function addIntersectionToPolygons(polygon1,polygon2){
                 
                 intersection = [Math.round(intersection[0]*precision)/precision,Math.round(intersection[1]*precision)/precision]
 
-                if(pointWithinSegmentBounds(segment.segment,intersection[0],intersection[1],1))
+                if(pointWithinSegmentBounds(segment.segment,intersection[0],intersection[1]))
                     newBand.push(intersection)
             }
             
@@ -2314,8 +2845,11 @@ function addIntersectionToPolygons(polygon1,polygon2){
         }
 //        if(newerBand[0][0] == newerBand[newerBand.length-1][0] && newerBand[0][1] == newerBand[newerBand.length-1][1])
 
-        if(newerBand.length == 0)
-            continue
+        //if(newerBand.length < 2){
+        //    alert('aah')
+        //    continue
+        //}
+        
             
 //        if(pointsEqual(newerBand[0], newerBand[newerBand.length-1]))
         if(newerBand[0][0] == newerBand[newerBand.length-1][0] && newerBand[0][1] == newerBand[newerBand.length-1][1])
@@ -2435,11 +2969,24 @@ function segmentsIntersection(a1,a2,b1,b2){
     ]
 }
 function ccw(a,b,c){
-    return (c[1]-a[1]) * (b[0]-a[0]) >= (b[1]-a[1]) * (c[0]-a[0])
+    return (c[1]-a[1]) * (b[0]-a[0]) > (b[1]-a[1]) * (c[0]-a[0])
 }
-function segmentsIntersecting(a1,a2,b1,b2){
+function segmentsIntersectingOld(a1,a2,b1,b2){
     return ccw(a1,b1,b2) != ccw(a2,b1,b2) && ccw(a1,a2,b1) != ccw(a1,a2,b2)
 }
+function segmentsIntersecting(a1,a2,b1,b2) {
+    var a = a1[0],b = a1[1],c = a2[0],d = a2[1],p = b1[0],q = b1[1],r = b2[0],s = b2[1]
+  var det, gamma, lambda;
+  det = (c - a) * (s - q) - (r - p) * (d - b);
+  if (det === 0) {
+    return false;
+  } else {
+    lambda = ((s - q) * (r - a) + (p - r) * (s - b)) / det;
+    gamma = ((b - d) * (r - a) + (c - a) * (s - b)) / det;
+    return (0 < lambda && lambda < 1) && (0 < gamma && gamma < 1);
+  }
+}
+
 function segmentsIntersectingWithPolygons(a,b,polygons){
     for(var i in polygons){
         var polygon = polygons[i]
@@ -2603,6 +3150,7 @@ function segmentsIntersectionsWithSegment(a,b,p1,p2){
     
     var p1 = [Math.round(p1[0]*(diff))/(diff),Math.round(p1[1]*(diff))/(diff)]
     var p2 = [Math.round(p2[0]*(diff))/(diff),Math.round(p2[1]*(diff))/(diff)]
+    
     var intersections = []
     var pointsOnTheSameLine = []
     if(false && (pointsOnTheSameLine = segmentsOnTheSameLine(a,b,p1,p2))){
@@ -2723,6 +3271,72 @@ function hitTestBand(poly,x,y,inclusive){
     }
     return number % 2 != 0
 }
+
+function multiPointAlmostHitTest(poly,points,precision){
+    if(precision == null)
+        precision = 25
+    var precise = 1/Math.pow(2,precision)
+    var newPoints = []
+    for(var i = -precise;i<=precise;i+=precise){
+        for(var j = -precise;j<=precise;j+=precise){
+            if(Math.abs(i)+Math.abs(j) <= precise){
+                for(var k in points){
+                    newPoints.push([points[k][0]+i, points[k][0]+j])
+                }
+            }
+        }
+    }
+    return multiPointHitTest(poly,newPoints,true)
+//    return false
+}
+function multiPointHitTest(poly,points,inclusive){
+    var segmentsToCheck = []
+    for(var i in poly){
+        var band = poly[i]
+        for(var j in band){
+            var s = [band[j], band[(j-(-1))%band.length]]
+            if(s[0][0] > s[1][0])
+                s = s.slice().reverse()
+            segmentsToCheck.push(s)
+        }
+    }
+    //segmentsToCheck.sort((a,b) => (a[1][0]-b[1][0]))
+    
+    var pointsSorted = points.slice().sort((a,b) => a[0]-b[0])
+    
+    return multiPointHitTestRecursively(segmentsToCheck,pointsSorted,inclusive)
+}
+function multiPointHitTestRecursively(segmentsToCheck,pointsSorted,inclusive){
+    if(pointsSorted.length == 1){
+        var number = 0
+        var x = pointsSorted[0][0]
+        var y = pointsSorted[0][1]
+        for(var i in segmentsToCheck){
+            var segment = segmentsToCheck[i]
+            
+            if(segment[0][0] < x && segment[1][0] > x){
+                var lf2p = lineFromTwoPoints(segment[0][0],segment[0][1],segment[1][0],segment[1][1])
+                
+                //    return {vertical:false, a:a, b: y1 - x1 * a}
+
+                if(y < lf2p.a*x+lf2p.b || inclusive && y <= lf2p.a*x+lf2p.b)
+                    number++
+            }
+        }
+        return number % 2 != 0
+    } else {
+        var pivot = Math.floor(pointsSorted.length/2)
+
+        var leftPoints = pointsSorted.slice(0,pivot)
+        var leftPointsEnd = leftPoints[leftPoints.length-1][0]
+        
+        var rightPoints = pointsSorted.slice(pivot)
+        var rightPointsStart = rightPoints[0][0]
+        
+        return multiPointHitTestRecursively(segmentsToCheck.filter(segment => segment[0][0] <= leftPointsEnd),leftPoints,inclusive)
+            || multiPointHitTestRecursively(segmentsToCheck.filter(segment => segment[1][0] >= rightPointsStart),rightPoints,inclusive)
+    }
+}
 function hitTest(poly,x,y,inclusive){
     var result = false
     for(var i in poly){
@@ -2736,7 +3350,21 @@ function hitTest(poly,x,y,inclusive){
         }
     }
     return result
-}
+}/*
+function multiPointHitTest(poly,points,inclusive){
+    var result = false
+    for(var i in poly){
+        var band = poly[i]
+        
+        if(multiPointHitTestBand(band,x,y,inclusive)){
+            if(i == 0)
+                result = true
+            else
+                return false
+        }
+    }
+    return result
+}*/
 function bandArea(poly){
     var result = 0
     for(var i in poly){
@@ -2765,6 +3393,7 @@ function polygonArea(poly){
 function almostHitTest(poly,x,y,precision){
     if(precision == null)
         precision = 25
+    //return multiPointAlmostHitTest(poly,[[x,y]],precision)
     var precise = 1/Math.pow(2,precision)
     for(var i = -precise;i<=precise;i+=precise){
         for(var j = -precise;j<=precise;j+=precise){
@@ -2886,12 +3515,12 @@ function triacontadigonalLimit(x,y,polygons,limit){
                 break
         }
     }
-    
+    /*
     if(!thereIsSense)
-        return this.polygonHittingPoints(polygons,x,y)
+        return polygons//this.polygonHittingPoints(polygons,x,y)
+    */
     
-    
-    var SIDES = 32
+    var SIDES = 16
     //var polygons = [polygon]
 //    polygons = polygons.slice()
     for(var i = 0;i<SIDES;i++){
@@ -2913,7 +3542,7 @@ function triacontadigonalLimit(x,y,polygons,limit){
         //console.log(i,polygons[0])
         var firstPolygons = JSON.stringify(polygons)
         if(polygons == null)
-            return this.polygonHittingPointsEmpty()
+            return []//this.polygonHittingPointsEmpty()
         //try {
             polygons = nonVerticalLinearLimitPolygons(polygons,a,b,firstLeftBottom).polygons
         /*} catch (e){
@@ -2930,19 +3559,20 @@ function triacontadigonalLimit(x,y,polygons,limit){
 //    if(polygons.filter(a => a[a.length - 1] == undefined).length > 0)
 //        return null
     if(polygons == null)
-        return this.polygonHittingPointsEmpty()
+        return []//this.polygonHittingPointsEmpty()
 
-    return polygonHittingPoints(polygons,x,y)
+    return polygons//polygonHittingPoints(polygons,x,y)
 }
 function polygonHittingPoints(polygons,x,y){
     if(polygons.length > 0)
         polygons.sort((a,b) => b[0].length - a[0].length)
     for(var k in polygons){
         var polygon = polygons[k]
-        if(almostHitTest(polygon,x,y,30)){
+        if(almostHitTest(polygon,x,y,1)){
             return {right:polygon,others:polygons.filter(a=>a != polygon)}
         }
     }
+//    return closestPolygonToPoints(polygons,x,y)
     return polygonHittingPointsEmpty()
 }
 function polygonHittingPointsEmpty(){
@@ -3088,7 +3718,9 @@ function clearCanvasTemp(){
 
     this.ctx.clearRect(0,0,2000,2000)
 }
-function drawPathTemp(path,stroke){
+function drawPathTemp(path,stroke,zoom){
+    if(zoom == undefined)
+        zoom = 1
     this.canv = document.getElementById('canv')
     this.ctx = this.canv.getContext('2d')
     this.ctx.lineJoin = 'bevel'
@@ -3101,9 +3733,9 @@ function drawPathTemp(path,stroke){
     for(var j in path){
         var point = path[j]
         if(j == 0){
-            this.ctx.moveTo(point[0],point[1])
+            this.ctx.moveTo(point[0]*zoom,point[1]*zoom)
         } else {
-            this.ctx.lineTo(point[0],point[1])
+            this.ctx.lineTo(point[0]*zoom,point[1]*zoom)
         }
     }
     this.ctx.closePath()
@@ -3646,7 +4278,7 @@ class Model {
 //        window.lands = this.lands
         //this.drawLands()//debug
 
-    }
+    }/*
     initIntersectionCache(){
         this.intersectionCache = {}
         var points = []
@@ -3664,6 +4296,12 @@ class Model {
                 
             }
         }
+    }*/
+    updateDiplomacyEnabled(diplomacy){
+        this.diplomacy = diplomacy
+    }
+    diplomacyForPlayer(){
+        return this.diplomacy && this.existingTeams.has(this.playerChoosen)
     }
     initGenerationPoints(){
         var points = []
@@ -3967,8 +4605,8 @@ class Model {
                 var band = land[ii]
                 var indexStart = Math.floor(Math.random() * band.length)
                 
-                var point = polygonEdgeHalfPointMoved(band, indexStart,1)
-                var port = polygonEdgeHalfPointMoved(band, indexStart,-1)
+                var point = polygonEdgeHalfPointMoved(band, indexStart,1/2**30)
+                var port = polygonEdgeHalfPointMoved(band, indexStart,-1/2**30)
 //                this.tryAddTown(towns,point[0],point[1],land,port)
                 
                 var first = true
@@ -3976,8 +4614,8 @@ class Model {
                 
                     var ix  = (indexStart - (-j)) % band.length
                     
-                    point = polygonEdgeHalfPointMoved(band, ix,1)
-                    port = polygonEdgeHalfPointMoved(band, ix,-1)
+                    point = polygonEdgeHalfPointMoved(band, ix,1/2**30)
+                    port = polygonEdgeHalfPointMoved(band, ix,-1/2**30)
                     if(point[0] <= 2 || point[1] <= 2 || point[0] >= this.WIDTH-2 || point[1] >= this.WIDTH-2)
                         continue
 
@@ -4232,6 +4870,8 @@ class Model {
             }
         }
         this.lostVoronoiParts = []
+        
+        var voronoiEdges = []
         for(var i in voronoiables){
             var voronoiable = voronoiables[i]
             
@@ -4260,7 +4900,9 @@ class Model {
             var newLands = chunk.polygons.map(poly => poly.map(band => band.slice()))//.map( point => 
 //                [Math.round(point[0]*precision)/precision, Math.round(point[1]*precision)/precision]
 //            )))
+
             /*
+            
             var newLands = chunk.polygons.map(poly => poly.map(band => band.slice.map( point => 
                 [Math.round(point[0]*precision)/precision, Math.round(point[1]*precision)/precision]
             )))*/
@@ -4337,6 +4979,10 @@ class Model {
                             var newLandsResult = nonVerticalLinearLimitPolygons(newLands,bisector.a,bisector.b,bisector.firstLeftBottom)
                             newLands = newLandsResult.polygons
                         }
+                        if(newLandsResult.changed){
+                            voronoiEdges.push({from:point1,to:point2,bisector:bisector})
+                            voronoiEdges.push({from:point2,to:point1,bisector:bisector})
+                        }
                         
 //                        voronoiable.voronoi = polygonHittingPoints(newLands,voronoiable.x,voronoiable.y).right
                         
@@ -4344,7 +4990,6 @@ class Model {
                 }
 
             }
-            var limit = this.WIDTH / this.CHUNKS_PER_SIDE
 
             /*
             for(var j in teamRelations){
@@ -4376,8 +5021,11 @@ class Model {
                     }
                 }
             }*/
+            var limit = this.WIDTH / this.CHUNKS_PER_SIDE
+            newLands = triacontadigonalLimit(voronoiable.x,voronoiable.y,newLands,limit)
+            
             if(newLands.length > 0){
-                var newLandsLimited = triacontadigonalLimit(voronoiable.x,voronoiable.y,newLands,limit)
+                var newLandsLimited = polygonHittingPoints(newLands,voronoiable.x,voronoiable.y)
                 //console.log(newLands)
                 voronoiable.voronoi = newLandsLimited.right
                 
@@ -4472,18 +5120,20 @@ class Model {
 
         }*/
         
-        this.expandVoronoisToLostOnes()
+        //this.expandVoronoisToLostOnes()
 //        this.limitUpdatedVoronois()
-        this.generateTruceVoronois()
-        this.generateVoronoiGraph()
+        //this.generateTruceVoronois()
+        this.generateVoronoiGraph(voronoiEdges)
         this.mergeVoronoisByGraphs()
         this.limitPolygonsAccordingToTruces()
         this.repairOverlappingPolygons()
+        this.removeSpikesOnVoronois()
         this.mergeVoronoisByShores()
         this.calculateMergedVoronoiValue()
         
         //this.updateTruceAreas()
         this.saveMergedVoronois()
+        this.removeSpikesOnVoronois()
     }
     /*
     
@@ -4726,9 +5376,12 @@ class Model {
             
             if(oldVoronoi != null && oldVoronoi.length > 0 && oldVoronoi[0].length > 0){                    
                 const precision = 4
-                oldVoronoi = oldVoronoi.map(poly => poly.map(band => band.map( point => 
-                    [Math.round(point[0]*precision)/precision, Math.round(point[1]*precision)/precision]
-                )))
+                oldVoronoi = oldVoronoi//.map(poly => simplifyVoronoi(poly,this.landCache))
+                /*oldVoronoi = oldVoronoi.map(poly => poly.map(band => band.map( point => 
+                    (this.landCache == undefined || point[0]+'#'+point[1] in this.landCache)
+                        ? point
+                        : [Math.round(point[0]*precision)/precision, Math.round(point[1]*precision)/precision]
+                )))*/
                 if(!(oldVoronoiData.team.color in this.oldMergedVoronois))
                     this.oldMergedVoronois[oldVoronoiData.team.color] = []
                 this.oldMergedVoronois[oldVoronoiData.team.color].push({team:oldVoronoiData.team,voronoi:oldVoronoi,oldVoronoiData:oldVoronoiData,bounds:multiPolygonBounds(oldVoronoi)})
@@ -4949,11 +5602,13 @@ class Model {
                     if(polygonBordersBandOld(voronoiable.voronoi,polygon[0])){
                         var merged = mergePolygonsOnSides(voronoiable.voronoi,polygon)
 //                        var merged = sumPolygons([voronoiable.voronoi],polygon)
-                        merged.sort((a,b)=>b[0].length-a[0].length)
                         if(merged.length == 1){
                             voronoiable.voronoi = merged[0]
                             mergedOnes.push(voronoiable)
                         } else {
+                            merged.sort((a,b)=>polygonArea(b)-polygonArea(a))
+                            voronoiable.voronoi = merged[0]
+                            mergedOnes.push(voronoiable)
                             console.log(222)
                         }
                     }
@@ -5008,7 +5663,7 @@ class Model {
             }
         }
     }
-    generateVoronoiGraph(){
+    generateVoronoiGraph(voronoiEdges){
         var voronoiables = this.getVoronoiables().filter(a => a.voronoi != null/* && a.voronoi.length > 0*/ && a.team != null && a.occupyingUnit == null)
         
         var voronoiableByChunk = {}
@@ -5018,16 +5673,29 @@ class Model {
         for(var i in voronoiables){
             var voronoiable = voronoiables[i]
             
+            voronoiable.ix = i  //nieeleganckie
+            
             var chunk = voronoiable.chunk
             var nearbyCodes = chunk.nearChunkCodes
             for(var j in nearbyCodes){
                 var nearbyCode = nearbyCodes[j]
                 if(nearbyCode in this.chunks){
-                    voronoiableByChunk[nearbyCode].push({ix:i,voronoiable:voronoiable})
+                    voronoiableByChunk[nearbyCode].push(voronoiable)
                 }
             }
         }
-
+        
+        var indexGraph = {}
+        for(var i in voronoiEdges){
+            var relation = voronoiEdges[i]
+            
+            var ix = relation.from.ix
+            var jx = relation.to.ix
+            if(!(ix in indexGraph))
+                indexGraph[ix] = {}
+                
+            indexGraph[ix][jx] = true
+        }
         this.mergedVoronois = []
         this.voronoiGraph = {}
         for(var i = 0;i<voronoiables.length;i++){
@@ -5052,35 +5720,55 @@ class Model {
             var chunk = voronoiable1.chunk
 
             var chunkcode = chunk.x+'#'+chunk.y
-
+/*
+            if(i in indexGraph){
+                for(var j in indexGraph[i]){
+                    if(j in voronoiables){
+                        var voronoiable2 = voronoiables[j]
+                        
+                        if(voronoiable1.team != voronoiable2.team || voronoiable1.team == null || voronoiable2.team == null)
+                            continue
+                            
+                        if(j != i){
+                            this.voronoiGraph[i][j] = true
+                            this.voronoiGraph[j][i] = true
+                        }
+                    }
+                }
+            }*/
+            
             var vbc = voronoiableByChunk[chunkcode]
             for(var j in vbc){
-                var key2 = vbc[j].ix
-                var voronoiable2 = vbc[j].voronoiable
+                var voronoiable2 = vbc[j]
+                var key2 = voronoiable2.ix
                 
-                if(/*dist(voronoiable1.x,voronoiable1.y,voronoiable2.x,voronoiable2.y) > this.GENERATION_POINTS_REVERSE_DENSITY*2 || */voronoiable1.team != voronoiable2.team && voronoiable1.team != null && voronoiable2.team != null)
+                if(
+                    //dist(voronoiable1.x,voronoiable1.y,voronoiable2.x,voronoiable2.y) > this.GENERATION_POINTS_REVERSE_DENSITY*2 || 
+                    voronoiable1.team != voronoiable2.team && voronoiable1.team != null && voronoiable2.team != null)
                     continue
                 
                 var precision = 0.00000001
                 precision = 1/2**30
-
+                
                 var land1Segments = getPolygonSegments(voronoiable1.voronoi)
                 var land2Segments = getPolygonSegments(voronoiable2.voronoi)
                 for(var k in land1Segments){
                     for(var l in land2Segments){
                         var s1 = land1Segments[k]
                         var s2 = land2Segments[l]
-                        /*
-                        if(dist(s1[0][0],s1[0][1],s2[0][0],s2[0][1]) < 1 && dist(s1[1][0],s1[1][1],s2[1][0],s2[1][1]) < 1){
-                            graph[i][j] = true
-                            graph[j][i] = true
-                        }*/
+                        
+                        //if(dist(s1[0][0],s1[0][1],s2[0][0],s2[0][1]) < 1 && dist(s1[1][0],s1[1][1],s2[1][0],s2[1][1]) < 1){
+                        //    graph[i][j] = true
+                        //    graph[j][i] = true
+                        //}
                         
                         if(i != key2){
-                            if(segmentsInVoronoisCanBeMerged(s1,s2)){
+                            if(segmentsInVoronoisCanBeMerged(s1,s2,precision)){
                             //if(distanceFromLine(s1[0][0],s1[0][1],s2[0],s2[1]) < 0.001 && distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]) < 0.001){
                                 this.voronoiGraph[i][key2] = true
                                 this.voronoiGraph[key2][i] = true
+                                //drawPathTemp(s1,'#ff0',this.ZOOM)
+                                //drawPathTemp(s2,'#ff0',this.ZOOM)
                             } else if(false && !pointsEqual(s1[0],s1[1])
                                         &&
                                       !pointsEqual(s2[0],s2[1])
@@ -5101,6 +5789,9 @@ class Model {
                 }
             }
         }
+//        if(this.tick > 10){            
+//            throw new Error('a')
+//        }
     }
     mergeVoronoisByGraphs(){
         var k = 0
@@ -5111,6 +5802,7 @@ class Model {
             var key1 = Object.keys(this.voronoiGraph)[0]
             if(Object.keys(this.voronoiGraph[key1]).length == 0){
                 delete this.voronoiGraph[key1]
+                k++
                 continue
             }
             for(var key2 in this.voronoiGraph[key1]){
@@ -5119,12 +5811,16 @@ class Model {
                     if(key2 in this.mergedVoronois){
                         if(this.mergedVoronois[key1].voronoi[0] == undefined)
                             alert('aaa')
-                        merged = mergePolygonsOnSides(this.mergedVoronois[key1].voronoi[0],this.mergedVoronois[key2].voronoi[0])
+                        //this.mergedVoronois[key1].voronoi.sort((a,b)=>polygonArea(b)-polygonArea(a))
+                        //this.mergedVoronois[key2].voronoi.sort((a,b)=>polygonArea(b)-polygonArea(a))
+
+//                        merged = mergePolygonsOnSides(this.mergedVoronois[key1].voronoi[0],this.mergedVoronois[key2].voronoi[0])
+                        merged = mergeMultiPolygonsOnSides(this.mergedVoronois[key1].voronoi,this.mergedVoronois[key2].voronoi)
                         if(merged != null && merged.length >= 1){
                             //this.polygonHittingPoints(polygons/*.map(a=>a.map(band => band.map(b=>b.slice())))*/,x,y)
-                            //merged.sort((a,b)=>b[0].length-a[0].length)
-                            this.mergedVoronois[key1].voronoi = [merged[0]]
-                            this.mergedVoronois[key1].bounds = polygonBounds(merged[0])
+                            //merged.sort((a,b) => bandArea(b) - bandArea(a))
+                            this.mergedVoronois[key1].voronoi = merged
+                            this.mergedVoronois[key1].bounds = multiPolygonBounds(merged)
                             this.mergedVoronois[key1].units = this.mergedVoronois[key1].units.concat(this.mergedVoronois[key2].units.slice())
                             this.mergedVoronois[key1].towns = this.mergedVoronois[key1].towns.concat(this.mergedVoronois[key2].towns.slice())
                         } else {
@@ -5143,15 +5839,15 @@ class Model {
                                     this.voronoiGraph[key3][key1] = true
                             }
                         }
-                        delete this.mergedVoronois[key2]
-                        delete this.voronoiGraph[key2]
                     }
+                    delete this.voronoiGraph[key2]
+                    delete this.mergedVoronois[key2]
                 }
             }
             k++
         }
         this.mergedVoronois = this.mergedVoronois.filter(a=>a != undefined)
-    }
+    }/*
     limitUpdatedVoronois(){
         var voronoisByTeamColor = {}
         for(var i in this.mergedVoronois){
@@ -5194,7 +5890,7 @@ class Model {
                 var poly = newVoronoi[k]
                 
                 var ok = false
-                if(almostHitTest(poly,this.updatedVoronois[i].x,this.updatedVoronois[i].y,30)){
+                if(hitTest(poly,this.updatedVoronois[i].x,this.updatedVoronois[i].y,30)){
                     this.updatedVoronois[i].voronoi = poly
                     console.log('pooly')
                     break
@@ -5202,7 +5898,7 @@ class Model {
             }
             
         }
-    }
+    }*/
     limitPolygonsAccordingToTruces(){
         var voronoisByTeamColor = {}
         for(var i in this.mergedVoronois){
@@ -5230,6 +5926,7 @@ class Model {
             }
         }
         var relations = this.diplomacyRelations.filter(a => a.type == 'truce')
+        
         for(var i in relations){
             var relation = relations[i]
             
@@ -5244,63 +5941,171 @@ class Model {
             if(relation.to.color in updatedVoronoisByColor){
                 //console.log('sbtr',updatedVoronoisByColor[relation.to.color])
                 subtracted = subtracted.concat({voronoi:updatedVoronoisByColor[relation.to.color]})
-            }/*
-            var subtracted2 = this.oldMergedVoronois2[relation.to.color]
-            var subvoronois2 = null
-            if(subtracted2 != null)
-                subvoronois2 = subtracted2.map(a => a.voronoi).flat()
-            */
+            }
+            //var subtracted2 = this.oldMergedVoronois2[relation.to.color]
+            //var subvoronois2 = null
+            //if(subtracted2 != null)
+            //    subvoronois2 = subtracted2.map(a => a.voronoi).flat()
+            
             var diffFailed = false
             if(subtracted.length > 0){
+                var subvoronois = subtracted.map(a => a.voronoi).flat()
+                var subvoronoibounds = multiPolygonBounds(subvoronois)
                 if(fromColorCode in voronoisByTeamColor){
                     var voronois = voronoisByTeamColor[fromColorCode]
                     for(var j in voronois){
-                        var subvoronois = subtracted.map(a => a.voronoi).flat()
-                        
-                        var newVoronoi = diffPolygons(voronois[j].voronoi, subvoronois)
-                        /*
-                        if(subtracted2 != null){
-                            newVoronoi = diffPolygons(newVoronoi, subvoronois2)
-                        }*/
-                        var finalVoronoi = newVoronoi
-                        finalVoronoi = []
-                        if(newVoronoi.length >= 1){
-                            newVoronoi.sort((a,b) => b[0].length - a[0].length)
-                            for(var k in newVoronoi){
-                                var poly = newVoronoi[k]
-                                
-                                var ok = false
-                                var unitsAndTowns = voronois[j].units.concat(voronois[j].towns)
-                                for(var l in unitsAndTowns){
-                                    var unitTown = unitsAndTowns[l]
+                        if(boundsIntersecting(voronois[j].bounds,subvoronoibounds)){
+                            var newVoronoi = diffPolygons(voronois[j].voronoi, subvoronois)
+                            
+                            //if(subtracted2 != null){
+                            //    newVoronoi = diffPolygons(newVoronoi, subvoronois2)
+                            //}
+                            var finalVoronoi = newVoronoi
+                            finalVoronoi = []
+                            if(newVoronoi.length >= 1){
+                                newVoronoi.sort((a,b) => b[0].length - a[0].length)
+                                for(var k in newVoronoi){
+                                    var poly = newVoronoi[k]
                                     
-                                    if(almostHitTest(poly,unitTown.x,unitTown.y,30)){
-                                        ok = true
-                                        break
-                                    }
+                                    var ok = false
+                                    //var unitsAndTowns = voronois[j].units.concat(voronois[j].towns)
+                                    /*
+                                    for(var l in unitsAndTowns){
+                                        var unitTown = unitsAndTowns[l]
+                                        if(unitTown.towntaken)
+                                            unitTown = unitTown.towntaken
+                                        
+                                        if(almostHitTest(poly,unitTown.x,unitTown.y,-4) || almostHitTest(poly,unitTown.x,unitTown.y,28)){
+                                            ok = true
+                                            break
+                                        }
+                                    }*/
+//                                    if(ok)
+                                    //if(multiPointHitTest(poly,unitsAndTowns.map(a => [a.x,a.y]),-4) || false && multiPointAlmostHitTest(poly,unitsAndTowns.map(a => [a.x,a.y]),28))
+                                    if(polygonArea(poly) >= 100)
+                                        finalVoronoi.push(poly)
                                 }
-                                if(ok)
-                                    finalVoronoi.push(poly)
+                            }
+                            //if(voronois[j].units.concat(voronois[j].towns).length == 0 && newVoronoi.length > 0){
+                            //    finalVoronoi = newVoronoi
+    //                            finalVoronoi = [newVoronoi[0]]
+                            //}
+                            var prevVoronoi = voronois[j].voronoi
+                            //if(finalVoronoi.length >= 1){
+                                voronois[j].voronoi = finalVoronoi
+                                voronois[j].bounds = multiPolygonBounds(finalVoronoi)
+                            //}
+                            //else
+                            //    diffFailed = true
+                            if(finalVoronoi.length >= 1){
+                                //if(finalVoronoi.length == prevVoronoi.length+1)
+                                //    console.log('ccc',JSON.stringify([prevVoronoi,subvoronois]))
+                                    
+                            } else {
+                                console.log('aaa',JSON.stringify([prevVoronoi,subvoronois]),multiPolygonArea(finalVoronoi))
                             }
                         }
-                        if(voronois[j].units.concat(voronois[j].towns).length == 0 && newVoronoi.length > 0){
-                            finalVoronoi = newVoronoi
-//                            finalVoronoi = [newVoronoi[0]]
-                        }
-                        if(finalVoronoi.length >= 1)
-                            voronois[j].voronoi = finalVoronoi
-                        else
-                            diffFailed = true
+
                     }
                 }
             }
-            /*
-            if(diffFailed){
-                this.mergedVoronois = this.mergedVoronois.filter(a => a.team != relation.from)
-                if(relation.from.color in this.oldMergedVoronois)
-                    this.mergedVoronois = this.mergedVoronois.concat(this.oldMergedVoronois[relation.from.color].map(a => a.oldVoronoiData))
-            }*/
+            
+            //if(diffFailed){
+            //    this.mergedVoronois = this.mergedVoronois.filter(a => a.team != relation.from)
+            //    if(relation.from.color in this.oldMergedVoronois)
+            //        this.mergedVoronois = this.mergedVoronois.concat(this.oldMergedVoronois[relation.from.color].map(a => a.oldVoronoiData))
+            //}
         }
+        /*
+        var allSubtractedByColor = {}
+        for(var i in relations){
+            var relation = relations[i]
+            
+            var fromColorCode = relation.from.color
+            
+            //var subtracted = relation.areaUnderTruce
+            var subtracted = []
+            //this.oldMergedVoronois[oldVoronoiData.team.color].push({team:oldVoronoiData.team,voronoi:oldVoronoi})
+            if(relation.to.color in this.oldMergedVoronois){
+                subtracted = this.oldMergedVoronois[relation.to.color]
+            }
+            if(relation.to.color in updatedVoronoisByColor){
+                //console.log('sbtr',updatedVoronoisByColor[relation.to.color])
+                subtracted = subtracted.concat({voronoi:updatedVoronoisByColor[relation.to.color]})
+            }
+            //var subtracted2 = this.oldMergedVoronois2[relation.to.color]
+            //var subvoronois2 = null
+            //if(subtracted2 != null)
+            //    subvoronois2 = subtracted2.map(a => a.voronoi).flat()
+            
+            var diffFailed = false
+            if(subtracted.length > 0){
+                if(fromColorCode in voronoisByTeamColor){
+                    if(!(fromColorCode in allSubtractedByColor))
+                        allSubtractedByColor[fromColorCode] = []
+                    var voronois = voronoisByTeamColor[fromColorCode]
+                    
+                    var subvoronois = subtracted.map(a => a.voronoi).flat()
+                    allSubtractedByColor[fromColorCode].push(subvoronois)
+                }
+            }   
+        }
+        for(var fromColorCode in allSubtractedByColor){
+            var subvoronois = allSubtractedByColor[fromColorCode].flat()
+            
+            if(fromColorCode in voronoisByTeamColor){
+                var voronois = voronoisByTeamColor[fromColorCode]
+                for(var j in voronois){
+                    
+//                    var newVoronoi = voronois[j].voronoi
+//                    for(var k in subvoronois){
+//                        newVoronoi = diffPolygons(newVoronoi, subvoronois)
+//                    }
+                    var newVoronoi = diffPolygons(voronois[j].voronoi,subvoronois)
+                  
+                    //if(subtracted2 != null){
+                    //    newVoronoi = diffPolygons(newVoronoi, subvoronois2)
+                    //}
+                    var finalVoronoi = newVoronoi
+                    finalVoronoi = []
+                    if(newVoronoi.length >= 1){
+                        newVoronoi.sort((a,b) => b[0].length - a[0].length)
+                        for(var k in newVoronoi){
+                            var poly = newVoronoi[k]
+                            
+                            var ok = false
+                            var unitsAndTowns = voronois[j].units.concat(voronois[j].towns)
+                            for(var l in unitsAndTowns){
+                                var unitTown = unitsAndTowns[l]
+                                
+                                if(hitTest(poly,unitTown.x,unitTown.y,1)){
+                                    ok = true
+                                    break
+                                }
+                            }
+                            if(ok)
+                                finalVoronoi.push(poly)
+                        }
+                    }
+                    if(voronois[j].units.concat(voronois[j].towns).length == 0 && newVoronoi.length > 0){
+                        finalVoronoi = newVoronoi
+//                            finalVoronoi = [newVoronoi[0]]
+                    }                        
+                    var prevVoronoi = voronois[j].voronoi
+                    voronois[j].voronoi = finalVoronoi
+                    if(finalVoronoi.length > 0 && finalVoronoi[0].length > 0)
+                        console.log('l:',finalVoronoi[0][0].length)
+
+                    if(finalVoronoi.length >= 1){
+                    } else {
+                        //console.log('aaa',JSON.stringify([prevVoronoi,subvoronois]))
+                    }
+                    //    diffFailed = true
+                }
+            }
+        }
+        */
+        
             
         //console.log('XXXXXXXX')
         /*
@@ -5355,8 +6160,18 @@ class Model {
                 var voronois1 = voronoisByTeamColor[fromColorCode]
                 var voronois2 = soleVoronoisByTeamColor[toColorCode]
                 for(var j in voronois1){
-                    if(boundIntersection(voronois1[j].bounds,voronois2.bounds) && ((fromColorCode < toColorCode) ^ (this.tick % 2) == 0)){
-                        voronois1[j].voronoi = diffPolygons(voronois1[j].voronoi, voronois2.shape)
+                    if(boundsIntersecting(voronois1[j].bounds,voronois2.bounds) && ((fromColorCode < toColorCode) ^ (Math.floor(this.tick/8) % 2) == 0)){
+                        var newVoronoi = diffPolygons(voronois1[j].voronoi, voronois2.shape)
+                        
+                        var prevVoronoi = voronois1[j].voronoi
+                        if(newVoronoi.length > 0/* && newVoronoi[0].length > 2*/){
+                            voronois1[j].voronoi = newVoronoi
+                            voronois1[j].bounds = multiPolygonBounds(newVoronoi)
+                        }
+                        if(newVoronoi.length > 0/* && newVoronoi[0].length > 2*/){
+                        } else {
+                            console.log('bbb',JSON.stringify([prevVoronoi, voronois2.shape]))
+                        }
                     }
                 }
             }
@@ -5388,6 +6203,45 @@ class Model {
             this.mergedVoronois = this.mergedVoronois.concat(intersections)
         }*/
          
+    }
+    removeSpikesOnVoronois(){
+        const DIST = 8
+        for(var i in this.mergedVoronois){
+            var voronoi = this.mergedVoronois[i]
+            
+            var polygon = voronoi.voronoi
+            
+            var newPolygon = []
+            for(var j in polygon){
+                var band = polygon[j]
+                if(band.length <= 3 || true){
+                    newPolygon.push(band)
+                } else {
+                    var newBand = []
+                    for(var k in band){
+                        var pointprev = band[(Number(j)+band.length-1)%band.length]
+                        var point = band[j]
+                        var pointnext = band[(Number(j)+1)%band.length]
+                        var pointnext2 = band[(Number(j)+1)%band.length]
+                        
+                        if(
+                            dist(pointprev[0], pointprev[1], pointnext[0], pointnext[1]) > DIST
+                            &&
+                            !(
+                                dist(pointprev[0], pointprev[1], pointnext2[0], pointnext2[1]) <= DIST
+                                &&
+                                dist(point[0], point[1], pointnext[0], pointnext[1]) <= DIST
+                            )
+                        )
+                            newBand.push(point)
+                    }
+                    if(newBand.length >= 3)
+                        newPolygon.push(newBand)
+                }
+            }
+            voronoi.voronoi = newPolygon
+        }
+        
     }
     mergeVoronoisByShores(){
         var newMergedVoronois = []
@@ -6926,7 +7780,7 @@ class View {
         
         this.ctx.scale(1/this.model.ZOOM,1/this.model.ZOOM)
         
-        if(this.state.pause){
+        if(this.state.pause && this.state.state.gameplay){
             this.drawPauseSymbol()
         }
     }
@@ -7046,6 +7900,99 @@ class View {
         //    this.drawLand(modelData.lostVoronoiParts[i].polygon,'#ff0','#0004')
         //}
     }
+    drawPolygonTruceBordersRecursively(polygon1segments,polygon2segments,dimension){
+        
+        if(polygon1segments.length <= 2){
+            for(var j in polygon1segments){
+                var segment1 = polygon1segments[j]
+            
+                for(var i in polygon2segments){
+                    var segment2 = polygon2segments[i]
+                                        var s1 = segment1
+                                        var s2 = segment2
+                                        
+                                        //if(dist(s1[0][0],s1[0][1],s2[0][0],s2[0][1]) < 1 && dist(s1[1][0],s1[1][1],s2[1][0],s2[1][1]) < 1){
+                                        //    graph[i][j] = true
+                                        //    graph[j][i] = true
+                                        //}
+                                        var looseRules = undefined
+                                        var distLimit = looseRules != undefined ? 1 : 0.0001
+                                        
+    //                                    if(dist(s1[0][0],s1[0][1],s2[1][0],s2[1][1]) < distLimit && dist(s1[1][0],s1[1][1],s2[0][0],s2[0][1]) < distLimit){
+                        if(
+                            (!pointsEqual(s2[0],s2[1]) && distanceFromLine(s1[0][0],s1[0][1],s2[0],s2[1]) < distLimit)
+                                && 
+                            (!pointsEqual(s2[0],s2[1]) && distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]) < distLimit)
+                                &&
+                            pointWithinSegmentBounds(s1,s2[0][0],s2[0][1],distLimit*2)
+                                &&
+                            pointWithinSegmentBounds(s1,s2[1][0],s2[1][1],distLimit*2)
+                                &&
+                            pointWithinSegmentBounds(s2,s1[0][0],s1[0][1],distLimit*2)
+                                &&
+                            pointWithinSegmentBounds(s2,s1[1][0],s1[1][1],distLimit*2)
+                            ){
+
+                                        var point1,point2
+                                        
+                                        if(s1[0][0] == s1[1][0]){
+                                            continue
+                                        } else if(s1[0][0] < s1[1][0]) {
+                                            if(s1[0][0] < s2[1][0])
+                                                point1 = s2[1]
+                                            else
+                                                point1 = s1[0]
+                                                
+                                            if(s1[1][0] < s2[0][0])
+                                                point2 = s1[1]
+                                            else
+                                                point2 = s2[0]
+                                        } else {
+                                            if(s1[1][0] < s2[0][0])
+                                                point1 = s2[0]
+                                            else
+                                                point1 = s1[1]
+                                                
+                                            if(s1[0][0] < s2[1][0])
+                                                point2 = s1[0]
+                                            else
+                                                point2 = s2[1]
+                                            
+                                        }
+                                            this.ctx.lineWidth = 1.5
+                                            this.ctx.strokeStyle = '#000'
+                                            this.ctx.beginPath()
+                                            this.ctx.moveTo(point1[0],point1[1])
+                                            this.ctx.lineTo(point2[0],point2[1])
+                                            this.ctx.closePath()
+                                            this.ctx.stroke()
+                                            this.ctx.lineWidth = 1
+                                        
+                                        }
+
+                    
+                }
+            }
+        } else if(polygon1segments.length > 1){
+            polygon1segments.sort((a,b) => (a[0][dimension]+a[1][dimension]) - (b[0][dimension]+b[1][dimension])/2)
+            var pivot = Math.floor(polygon1segments.length/2)
+
+            var leftSegments = polygon1segments.slice(0,pivot)
+            var leftSegmentsEnd = leftSegments.map(a => Math.max(a[0][dimension],a[1][dimension])).reduce((a,b) => Math.max(a,b),-Infinity)
+            
+            var rightSegments = polygon1segments.slice(pivot)
+            var rightSegmentsStart = rightSegments.map(a => Math.min(a[0][dimension],a[1][dimension])).reduce((a,b) => Math.min(a,b),Infinity)
+            
+            this.drawPolygonTruceBordersRecursively(leftSegments,polygon2segments.filter(a => Math.min(a[0][dimension],a[1][dimension]) <= leftSegmentsEnd-1),1-dimension)
+            this.drawPolygonTruceBordersRecursively(rightSegments,polygon2segments.filter(a => Math.max(a[0][dimension],a[1][dimension]) >= rightSegmentsStart+1),1-dimension)
+        }
+    }
+    drawPolygonTruceBorders(polygons1,polygons2){
+        var segments1 = getMultiPolygonSegments(polygons1)
+        var segments2 = getMultiPolygonSegments(polygons2)
+        
+        this.drawPolygonTruceBordersRecursively(segments1,segments2,0)
+    }
     drawTruces(){
         var modelData = this.currentModelData()
         
@@ -7071,10 +8018,15 @@ class View {
             var voronois1 = voronoisByTeamColor[relation.from.color]
             var voronois2 = voronoisByTeamColor[relation.to.color]
 
+            if(relation.from.color in voronoisByTeamColor && relation.to.color in voronoisByTeamColor)
+                this.drawPolygonTruceBorders(voronois1,voronois2)
+            
+            if(false)
             for(var v1 in voronois1){
                 for(var v2 in voronois2){
                     var poly1 = voronois1[v1]
                     var poly2 = voronois2[v2]
+                    
                     for(var i in poly1){
                         for(var ii in poly1[i]){
                             for(var j in poly2){
@@ -7086,8 +8038,8 @@ class View {
                                     //    graph[i][j] = true
                                     //    graph[j][i] = true
                                     //}
-                                    var looseRules = false
-                                    var distLimit = looseRules != undefined ? 5 : 0.0001
+                                    var looseRules = undefined
+                                    var distLimit = 1//looseRules != undefined ? 1 : 0.0001
                                     
 //                                    if(dist(s1[0][0],s1[0][1],s2[1][0],s2[1][1]) < distLimit && dist(s1[1][0],s1[1][1],s2[0][0],s2[0][1]) < distLimit){
                     if(
@@ -7095,13 +8047,13 @@ class View {
                             && 
                         (!pointsEqual(s2[0],s2[1]) && distanceFromLine(s1[1][0],s1[1][1],s2[0],s2[1]) < distLimit)
                             &&
-                        pointWithinSegmentBounds(s1,s2[0][0],s2[0][1],distLimit)
+                        pointWithinSegmentBounds(s1,s2[0][0],s2[0][1],distLimit*2)
                             &&
-                        pointWithinSegmentBounds(s1,s2[1][0],s2[1][1],distLimit)
+                        pointWithinSegmentBounds(s1,s2[1][0],s2[1][1],distLimit*2)
                             &&
-                        pointWithinSegmentBounds(s2,s1[0][0],s1[0][1],distLimit)
+                        pointWithinSegmentBounds(s2,s1[0][0],s1[0][1],distLimit*2)
                             &&
-                        pointWithinSegmentBounds(s2,s1[1][0],s1[1][1],distLimit)
+                        pointWithinSegmentBounds(s2,s1[1][0],s1[1][1],distLimit*2)
                         ){
 
                                     var point1,point2
@@ -7130,23 +8082,30 @@ class View {
                                             point2 = s2[1]
                                         
                                     }
-                                        this.ctx.lineWidth = 1.8
+                                        this.ctx.lineWidth = 1.5
                                         this.ctx.strokeStyle = '#000'
                                         this.ctx.beginPath()
                                         this.ctx.moveTo(point1[0],point1[1])
                                         this.ctx.lineTo(point2[0],point2[1])
                                         this.ctx.closePath()
                                         this.ctx.stroke()
+                                        //this.ctx.lineWidth = 0.5
+                                        //this.ctx.strokeStyle = '#fff'
+                                        //this.ctx.beginPath()
+                                        //this.ctx.moveTo(point1[0],point1[1])
+                                        //this.ctx.lineTo(point2[0],point2[1])
+                                        //this.ctx.closePath()
+                                        //this.ctx.stroke()
                                         this.ctx.lineWidth = 1
                                     
-                                        /*
-                                        graph['a'+i+'#'+ii] = graph['b'+j+'#'+((jj-(-1))%poly2[j].length)]
-                                        graph['b'+j+'#'+jj] = graph['a'+i+'#'+((ii-(-1))%poly1[i].length)]
                                         
-                                        delete graph['b'+j+'#'+((jj-(-1))%poly2[j].length)]
-                                        delete graph['a'+i+'#'+((ii-(-1))%poly1[i].length)]
+                                        //graph['a'+i+'#'+ii] = graph['b'+j+'#'+((jj-(-1))%poly2[j].length)]
+                                        //graph['b'+j+'#'+jj] = graph['a'+i+'#'+((ii-(-1))%poly1[i].length)]
                                         
-                                        thereWasBorder = true*/
+                                        //delete graph['b'+j+'#'+((jj-(-1))%poly2[j].length)]
+                                        //delete graph['a'+i+'#'+((ii-(-1))%poly1[i].length)]
+                                        
+                                        //thereWasBorder = true
                                     }
                                 }
                             }
@@ -7707,6 +8666,7 @@ class GamePlayUnselected extends State {
             this.backgroundColor = defaultColor
             this.panelControls.filter(a => a instanceof Button).forEach(a => a.setColors(this.borderColor(),defaultColor))
             this.panelControls.filter(a => a instanceof TextControl).forEach(a => a.setColor(this.borderColor()))
+            
         }
     }
 }
@@ -7714,7 +8674,7 @@ class HistoryState extends State {
     constructor(controller,previousState){
         super(controller,previousState)
         
-        this.gameplay = true
+        this.gameplay = false
         this.interaction = false
         this.history = true
         
@@ -7727,6 +8687,11 @@ class HistoryState extends State {
         this.panelControls = [
             new TextControl(20,35,240,30,'HISTORY',this.borderColor()),
             this.timer = new TextControl(60,85,160,40,'0:00',this.borderColor()),
+            
+            this.terminalArrowLeft = new TerminalArrowButton(30,140,40,40,false,this.backgroundColor,this.borderColor(),() => t.previousFrame()),
+            this.playPauseButton = new PlayPauseButton(90,140,40,40,true,this.backgroundColor,this.borderColor(),(play)=>t.checkLastFrame(play)),
+            this.speedButton = new SpeedButton(150,140,40,40,1,this.backgroundColor,this.borderColor(),() => t.pausePlay()),
+            this.terminalArrowRight = new TerminalArrowButton(210,140,40,40,true,this.backgroundColor,this.borderColor(),() => t.nextFrame()),
 
             new Button(30,590,220,40,'GO BACK',this.backgroundColor,this.borderColor(),()=>{t.controller.goToPreviousState()}),
             this.statisticsPanel = new StatisticsPanel(30,195,220,380,this.backgroundColor,this.borderColor(),()=>t.gameHistory.getCurrentModelData(),t)
@@ -7782,6 +8747,36 @@ class HistoryState extends State {
         var newTime = Math.max(0,Math.min(Math.round(((coords.x-this.controller.view.PADDING)/this.controller.model.ZOOM - left) / width * (this.gameHistory.states.length-1)),this.gameHistory.states.length-1))
         this.gameHistory.setCurrentTime(newTime)
         this.setTimer()
+    }
+    previousFrame(){
+        this.gameHistory.setCurrentTime( Math.max(0,this.gameHistory.currentTime - 1) )
+        this.setTimer()
+    }
+    checkLastFrame(play){
+        if(!play && this.gameHistory.currentTime == this.gameHistory.states.length-1){
+            this.gameHistory.setCurrentTime(0)
+            this.setTimer()
+        }
+    }
+    pausePlay(){
+        this.playPauseButton.play = !this.playPauseButton.play
+        
+        this.checkLastFrame()
+    }
+    nextFrame(frames){
+        if(frames == undefined)
+            frames = 1
+        this.gameHistory.setCurrentTime( Math.min(this.gameHistory.states.length-1,this.gameHistory.currentTime + frames) )
+        this.setTimer()
+    }
+    tryPlayGameplay(){
+        if(!this.playPauseButton.play){ //znak pauzy i play jest jakby odwrotnie od stanu :Þ
+            this.nextFrame(this.speedButton.speed)
+            
+            if(this.gameHistory.currentTime == this.gameHistory.states.length-1){
+                this.playPauseButton.play = true
+            }
+        }
     }
     setTimer(){
         var time = Math.floor(this.gameHistory.currentTime/2)
@@ -8013,6 +9008,222 @@ class ArrowButton extends Control {
         if(this.focus(mouseCoordsTransformed)){
             return this.func()
         }
+    }
+}
+class PlayPauseButton extends Control {
+    constructor(x,y,w,h,play,color,borderColor,func){
+        super(x,y,w,h)
+        this.color = color
+        this.borderColor = borderColor
+        this.play = play
+        this.func = func
+    }
+    draw(ctx,mouseCoordsTransformed){
+        ctx.strokeStyle = this.borderColor
+        ctx.fillStyle = this.color
+        
+        if(this.play){
+            ctx.beginPath()
+            ctx.moveTo(this.x+this.w,this.y+this.h/2)
+            ctx.lineTo(this.x,this.y)
+            ctx.lineTo(this.x,this.y+this.h)
+            ctx.closePath()
+            
+            ctx.fill()
+            if(this.focus(mouseCoordsTransformed)){
+                ctx.fillStyle = '#ffffff88'
+                ctx.fill()
+            }
+            ctx.stroke()
+        } else {
+            ctx.fillRect(this.x,this.y,this.w/3,this.h)
+            ctx.fillRect(this.x+this.w*2/3,this.y,this.w/3,this.h)
+            if(this.focus(mouseCoordsTransformed)){
+                ctx.fillStyle = '#ffffff88'
+                ctx.fillRect(this.x,this.y,this.w/3,this.h)
+                ctx.fillRect(this.x+this.w*2/3,this.y,this.w/3,this.h)
+            }
+            ctx.strokeRect(this.x,this.y,this.w/3,this.h)
+            ctx.strokeRect(this.x+this.w*2/3,this.y,this.w/3,this.h)
+        }
+        
+        ctx.lineWidth = 2
+        ctx.lineWidth = 1
+    }
+    tryClick(mouseCoordsTransformed){
+        if(this.focus(mouseCoordsTransformed)){
+            this.play = !this.play
+            this.func(this.play)
+        }
+    }
+}
+class SpeedButton extends Control {
+    constructor(x,y,w,h,speed,color,borderColor){
+        super(x,y,w,h)
+        this.color = color
+        this.borderColor = borderColor
+        this.speed = speed
+    }
+    draw(ctx,mouseCoordsTransformed){
+        ctx.strokeStyle = this.borderColor
+        ctx.fillStyle = this.color
+        var ratio2 = 1/3
+        var ratio3 = 1/4
+        
+        ctx.beginPath()
+        
+        ctx.moveTo(this.x,this.y+this.h)
+        ctx.lineTo(this.x+this.w*ratio2,this.y+this.h*(1-ratio3))
+        ctx.lineTo(this.x+this.w*ratio2,this.y+this.h)
+        ctx.lineTo(this.x+this.w,this.y+this.h/2)
+        ctx.lineTo(this.x+this.w*ratio2,this.y)
+        ctx.lineTo(this.x+this.w*ratio2,this.y+this.h*ratio3)
+        ctx.lineTo(this.x,this.y)
+        ctx.closePath()
+        
+        ctx.fill()
+        if(this.focus(mouseCoordsTransformed)){
+            ctx.fillStyle = '#ffffff88'
+            ctx.fill()
+        }
+        ctx.stroke()
+        var w = this.w/4
+        var h = this.h/4
+        this.drawDigit(ctx,this.speed,this.x+this.w/2-w,this.y+this.h/2-h/2,w,h)
+
+        
+        
+        ctx.lineWidth = 2
+        ctx.lineWidth = 1
+    }
+    
+    drawDigit(ctx,num,x,y,w,h){
+        var coords = vectorNumbers[num]
+        ctx.beginPath()
+        for(var i in coords){
+            var point = coords[i]
+            if(i == 0){
+                ctx.moveTo(x+point[0]*w,y+point[1]*h)
+            } else {
+                ctx.lineTo(x+point[0]*w,y+point[1]*h)
+            }
+        }
+        ctx.stroke()
+    }
+    tryClick(mouseCoordsTransformed){
+        if(this.focus(mouseCoordsTransformed)){
+            this.action()
+        }
+    }
+    action(){
+        const stateTable = {1:2,2:4,4:8,8:1}
+        this.speed = stateTable[this.speed]
+    }
+}
+class TerminalDoubleArrowButton extends ArrowButton {
+    draw(ctx,mouseCoordsTransformed){
+        ctx.strokeStyle = this.borderColor
+        ctx.fillStyle = this.color
+        
+        var ratio = 1/5
+        var ratio2 = 2/5
+        var ratio3 = 1/3
+        
+        ctx.beginPath()
+        if(this.right){
+            ctx.moveTo(this.x,this.y+this.h)
+            ctx.lineTo(this.x+this.w*(1-ratio)*ratio2,this.y+this.h*(1-ratio3))
+            ctx.lineTo(this.x+this.w*(1-ratio)*ratio2,this.y+this.h)
+            ctx.lineTo(this.x+this.w*(1-ratio),this.y+this.h/2)
+            ctx.lineTo(this.x+this.w*(1-ratio)*ratio2,this.y)
+            ctx.lineTo(this.x+this.w*(1-ratio)*ratio2,this.y+this.h*ratio3)
+            ctx.lineTo(this.x,this.y)
+        } else {
+        
+            ctx.moveTo(this.x+this.w,this.y+this.h)
+            ctx.lineTo(this.x+this.w*(ratio+(1-ratio)*(1-ratio2)),this.y+this.h*(1-ratio3))
+            ctx.lineTo(this.x+this.w*(ratio+(1-ratio)*(1-ratio2)),this.y+this.h)
+            ctx.lineTo(this.x+this.w*ratio,this.y+this.h/2)
+            ctx.lineTo(this.x+this.w*(ratio+(1-ratio)*(1-ratio2)),this.y)
+            ctx.lineTo(this.x+this.w*(ratio+(1-ratio)*(1-ratio2)),this.y+this.h*ratio3)
+            ctx.lineTo(this.x+this.w,this.y)
+        }
+        ctx.closePath()
+        
+//        r + (1-r)*(1-r2)
+        ctx.fill()
+        if(this.focus(mouseCoordsTransformed)){
+            ctx.fillStyle = '#ffffff88'
+            ctx.fill()
+        }
+        ctx.stroke()
+        
+        ctx.fillStyle = this.color
+        if(this.right){
+            ctx.fillRect(this.x+this.w*(1-ratio), this.y, this.w*ratio, this.h)
+            if(this.focus(mouseCoordsTransformed)){
+                ctx.fillStyle = '#ffffff88'
+                ctx.fillRect(this.x+this.w*(1-ratio), this.y, this.w*ratio, this.h)
+            }
+            ctx.strokeRect(this.x+this.w*(1-ratio), this.y, this.w*ratio, this.h)
+        } else {
+            ctx.fillRect(this.x, this.y, this.w*ratio, this.h)
+            if(this.focus(mouseCoordsTransformed)){
+                ctx.fillStyle = '#ffffff88'
+                ctx.fillRect(this.x, this.y, this.w*ratio, this.h)
+            }   
+            ctx.strokeRect(this.x, this.y, this.w*ratio, this.h)
+        }
+        
+        ctx.lineWidth = 2
+        ctx.lineWidth = 1
+    }
+}
+class TerminalArrowButton extends ArrowButton {
+    draw(ctx,mouseCoordsTransformed){
+        ctx.strokeStyle = this.borderColor
+        ctx.fillStyle = this.color
+        
+        var ratio = 1/5
+        
+        ctx.beginPath()
+        if(this.right){
+            ctx.moveTo(this.x+this.w*(1-ratio),this.y+this.h/2)
+            ctx.lineTo(this.x,this.y)
+            ctx.lineTo(this.x,this.y+this.h)
+        } else {
+            ctx.moveTo(this.x+this.w*ratio,this.y+this.h/2)
+            ctx.lineTo(this.x+this.w,this.y)
+            ctx.lineTo(this.x+this.w,this.y+this.h)
+        }
+        ctx.closePath()
+        
+        ctx.fill()
+        if(this.focus(mouseCoordsTransformed)){
+            ctx.fillStyle = '#ffffff88'
+            ctx.fill()
+        }
+        ctx.stroke()
+        
+        ctx.fillStyle = this.color
+        if(this.right){
+            ctx.fillRect(this.x+this.w*(1-ratio), this.y, this.w*ratio, this.h)
+            if(this.focus(mouseCoordsTransformed)){
+                ctx.fillStyle = '#ffffff88'
+                ctx.fillRect(this.x+this.w*(1-ratio), this.y, this.w*ratio, this.h)
+            }
+            ctx.strokeRect(this.x+this.w*(1-ratio), this.y, this.w*ratio, this.h)
+        } else {
+            ctx.fillRect(this.x, this.y, this.w*ratio, this.h)
+            if(this.focus(mouseCoordsTransformed)){
+                ctx.fillStyle = '#ffffff88'
+                ctx.fillRect(this.x, this.y, this.w*ratio, this.h)
+            }   
+            ctx.strokeRect(this.x, this.y, this.w*ratio, this.h)
+        }
+        
+        ctx.lineWidth = 2
+        ctx.lineWidth = 1
     }
 }
 class DiplomacyIncomingRequestControl extends Control {
@@ -8412,7 +9623,7 @@ class StatisticsPanel extends Control {
 //        }
         var model = this.model instanceof Function ? this.model() : this.model
 
-        if(this.state.gameplay && model.diplomacy){
+        if(this.state.gameplay && model.diplomacyForPlayer()){
             if(this.state.chosenTeam != null){
                 this.diplomacyRequestControl.tryClick(mouseCoordsTransformed)
             } else if(model.diplomacyQueue.filter(a => a.to == model.playerChoosen).length > 0){
@@ -8641,7 +9852,8 @@ class Ai {
                 
             var prospects = this.goodTruceRequestProspects[colorFrom]
             for(var colorTo in prospects){
-                if(prospects[colorTo] >= 3 && colorFrom in teamsByColor && colorTo in teamsByColor){
+//                if(prospects[colorTo] >= 3 && colorFrom in teamsByColor && colorTo in teamsByColor){
+                if(prospects[colorTo] >= 1 && colorFrom in teamsByColor && colorTo in teamsByColor){
                     model.askTruce(teamsByColor[colorFrom], teamsByColor[colorTo])
                 }
             }
@@ -9744,7 +10956,20 @@ class Controller {
     keyDown(e){        
         switch(e.key){
             case ' ':
-                this.pausePlay()
+                if(this.state.state.gameplay)
+                    this.pausePlay()
+                if(this.state.state.history)
+                    this.state.state.pausePlay()
+            break
+            case 'ArrowLeft':
+                if(this.state.state.history){
+                    this.state.state.previousFrame()
+                }
+            break
+            case 'ArrowRight':
+                if(this.state.state.history){
+                    this.state.state.nextFrame()
+                }
             break
         }
         this.view.draw()
@@ -9788,12 +11013,14 @@ class Controller {
                             this.model.selectUnit(this.pressedUnit)
                             if(!this.state.state.gameplay){
                                 this.model.playerChoosen = this.model.selectedUnit.team
+                                this.model.updateDiplomacyEnabled(this.state.state.diplomacyOptionControl.getCurrentOption() == 'ON')
+                                this.ai.setLevel(this.state.state.aiOptionControl.getCurrentOption())
                                 this.changeState(new GamePlayUnselected(this))
                             }
                         }
                         this.state.state.chosenTeam = null
                     } else if(this.state.state.highlightedTeam != null && this.state.state.gameplay) {
-                        if(dist(modelCoords.x,modelCoords.y,this.mapPressStart.x,this.mapPressStart.y) < 2 && this.model.diplomacy){
+                        if(dist(modelCoords.x,modelCoords.y,this.mapPressStart.x,this.mapPressStart.y) < 2 && this.model.diplomacyForPlayer()){
                             this.state.state.chosenTeam = this.state.state.chosenTeam == this.state.state.highlightedTeam || this.state.state.highlightedTeam == this.model.playerChoosen
                                 ? null
                                 : this.state.state.highlightedTeam
@@ -9923,15 +11150,18 @@ class Controller {
     }
     loop(){
         let t = this
-        t.frameCounter++
         
-        if(!this.state.pause){
+        if(this.state.state.history){
+            this.state.state.tryPlayGameplay()
+            this.view.draw()
+        } else if(!this.state.pause){
             this.model.update(this.state.state.gameplay)
             if(this.state.state.gameplay){
+                t.frameCounter++
                 this.state.state.updateColors()
             }
             this.view.draw()
-            if(this.state.state.gameplay && t.frameCounter % 5 == 1){
+            if(this.state.state.gameplay && t.frameCounter % 5 >= -1){
                 t.gameHistory.registerSnapshot()
             }
         }
